@@ -1,0 +1,65 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Public Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  /* Navy / blue brand scale */
+  --color-brand-50: #eff5fc;
+  --color-brand-100: #dce9f8;
+  --color-brand-200: #bcd5f1;
+  --color-brand-300: #8db7e5;
+  --color-brand-400: #5591d3;
+  --color-brand-500: #2f73bf;
+  --color-brand-600: #1f5fae;
+  --color-brand-700: #1b4d8e;
+  --color-brand-800: #173f73;
+  --color-brand-900: #12305a;
+  --color-brand-950: #0c203e;
+
+  /* Neutrals, slightly cool to sit with the navy */
+  --color-canvas: #f5f7f9;
+  --color-line: #e2e7ed;
+  --color-line-strong: #cbd3dd;
+  --color-ink: #16202e;
+  --color-ink-soft: #46536a;
+  --color-ink-mute: #647085;
+
+  --shadow-card: 0 1px 2px rgb(18 48 90 / 0.04);
+  --shadow-pop: 0 12px 32px -8px rgb(12 32 62 / 0.18), 0 2px 6px rgb(12 32 62 / 0.06);
+}
+
+:root {
+  --chart-1: #1f5fae;
+  --chart-2: #eb6834;
+  --chart-3: #1baf7a;
+  --chart-4: #eda100;
+  --chart-5: #8a5fd0;
+  --chart-grid: #e8ecf1;
+  --chart-axis: #647085;
+}
+
+@layer base {
+  * { border-color: var(--color-line); }
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-canvas text-ink font-sans text-sm antialiased; }
+  button:not(:disabled), [role='button'], select, summary { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-brand-500); outline-offset: 2px; }
+  h1, h2, h3 { text-wrap: balance; }
+}
+
+@layer utilities {
+  .scroll-none { scrollbar-width: none; overflow-y: hidden; }
+  .scroll-none::-webkit-scrollbar { display: none; }
+  .tnum { font-variant-numeric: tabular-nums; }
+  .scroll-slim { scrollbar-width: thin; scrollbar-color: var(--color-line-strong) transparent; }
+}
+
+@keyframes slide-in { from { transform: translateX(24px); opacity: 0; } }
+@keyframes rise-in { from { transform: translateY(8px); opacity: 0; } }
+.anim-slide { animation: slide-in 160ms ease-out; }
+.anim-rise { animation: rise-in 140ms ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
