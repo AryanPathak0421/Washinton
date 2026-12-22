@@ -8,7 +8,8 @@ import { EntityForm, FormDialog, rules, type FieldDef } from '@/components/data/
 import { Stats } from '@/components/data/Stats'
 import { CustomerName, OrderLink, TwoLine } from '@/components/domain/domain'
 import { useFeedback } from '@/components/ui/overlay'
-import { Button, Card, DescriptionList, EmptyState, Notice, Progress, Select, Tabs } from '@/components/ui/primitives'
+import { SearchSelect } from '@/components/ui/SearchSelect'
+import { Button, Card, DescriptionList, EmptyState, Notice, Progress, Tabs } from '@/components/ui/primitives'
 import { StatusBadge, TagId } from '@/components/ui/status'
 import { useCan, useCollection, useLookup, useRecord, useScope } from '@/hooks/useData'
 import { Page } from '@/layouts/Page'
@@ -47,7 +48,8 @@ export function CustomerDashboard() {
   )
 }
 
-function CustomerTable({ rows, b2b }: { rows: Customer[]; b2b?: boolean }) {
+function CustomerTable({ rows, type }: { rows: Customer[]; type?: CustomerType }) {
+  const b2b = type === 'B2B'
   const orders = useCollection('orders'), invoices = useCollection('invoices'), addresses = useCollection('addresses'), city = useLookup('cities')
   const navigate = useNavigate(), can = useCan()
   const ordersOf = (c: Customer) => orders.filter((o) => o.customerId === c.id).length
@@ -59,12 +61,12 @@ function CustomerTable({ rows, b2b }: { rows: Customer[]; b2b?: boolean }) {
     ...(b2b ? [{ key: 'limit', header: 'Credit used', cell: (c: Customer) => <span className="block min-w-28"><span className="tnum mb-1 flex justify-between gap-3 text-[13px]"><span>{inr(due(c))}</span><span className="text-ink-mute">of {inr(c.b2b!.creditLimit)}</span></span><Progress label="Credit used" value={due(c)} max={c.b2b!.creditLimit} tone={due(c) > c.b2b!.creditLimit ? 'bad' : 'brand'} /></span>, sort: due }, { key: 'terms', header: 'Terms', cell: (c: Customer) => `${c.b2b!.paymentTermsDays} days` }] : [{ key: 'due', header: 'Outstanding', align: 'right' as const, cell: (c: Customer) => inr(due(c)), sort: due }, { key: 'prepaid', header: 'Prepaid', align: 'right' as const, cell: (c: Customer) => (c.prepaidBalance ? inr(c.prepaidBalance) : '—'), sort: (c: Customer) => c.prepaidBalance }]),
     { key: 'status', header: 'Status', cell: (c) => <StatusBadge status={c.status} />, mobile: 'status' },
   ]
-  return <DataTable rows={rows} columns={columns} searchText={(c) => `${c.name} ${c.code} ${c.mobile} ${c.email} ${c.b2b?.contactPerson ?? ''}`} searchPlaceholder="Name, mobile, email or ID" exportAs={{ name: b2b ? 'B2B customers' : 'Customers', module: 'Customers' }} filters={[...(b2b ? [] : [{ key: 'type', label: 'Type', options: [{ value: 'Retail', label: 'Individual / retail' }, { value: 'B2B', label: 'B2B / corporate' }], match: (c: Customer, v: string) => c.type === v }]), { key: 'status', label: 'Status', options: ['Active', 'Under review', 'Blacklisted'], match: (c, v) => c.status === v }, { key: 'source', label: 'Source', options: ['Customer PWA', 'Store Panel', 'Customer Care'], match: (c, v) => c.source === v }]} onRowClick={(c) => navigate(`/customers/${c.id}`)} actions={can('Customers', 'edit') ? (c) => [{ label: 'Edit', onClick: () => navigate(`/customers/${c.id}/edit`) }] : undefined} emptyTitle="No customers yet" />
+  return <DataTable rows={rows} columns={columns} searchText={(c) => `${c.name} ${c.code} ${c.mobile} ${c.email} ${c.b2b?.contactPerson ?? ''}`} searchPlaceholder="Name, mobile, email or ID" exportAs={{ name: b2b ? 'B2B customers' : 'Customers', module: 'Customers' }} filters={[...(type ? [] : [{ key: 'type', label: 'Type', options: [{ value: 'Retail', label: 'Individual / retail' }, { value: 'B2B', label: 'B2B / corporate' }], match: (c: Customer, v: string) => c.type === v }]), { key: 'status', label: 'Status', options: ['Active', 'Under review', 'Blacklisted'], match: (c, v) => c.status === v }, { key: 'source', label: 'Source', options: ['Customer PWA', 'Store Panel', 'Customer Care'], match: (c, v) => c.source === v }]} onRowClick={(c) => navigate(`/customers/${c.id}`)} actions={can('Customers', 'edit') ? (c) => [{ label: 'Edit', onClick: () => navigate(`/customers/${c.id}/edit`) }] : undefined} emptyTitle="No customers yet" />
 }
 const addButton = (type?: CustomerType) => <Button variant="primary" icon={Plus} to={`/customers/new${type ? `?type=${type}` : ''}`}>Add customer</Button>
 export const CustomerList = () => <Page actions={addButton()}><CustomerTable rows={useCustomers()} /></Page>
-export const RetailCustomers = () => <Page actions={addButton('Retail')}><CustomerTable rows={useCustomers().filter((c) => c.type === 'Retail')} /></Page>
-export const B2BCustomers = () => <Page actions={addButton('B2B')}><CustomerTable b2b rows={useCustomers().filter((c) => c.type === 'B2B')} /></Page>
+export const RetailCustomers = () => <Page actions={addButton('Retail')}><CustomerTable type="Retail" rows={useCustomers().filter((c) => c.type === 'Retail')} /></Page>
+export const B2BCustomers = () => <Page actions={addButton('B2B')}><CustomerTable type="B2B" rows={useCustomers().filter((c) => c.type === 'B2B')} /></Page>
 
 export function CustomerForm() {
   const { id } = useParams(), [params] = useSearchParams()
@@ -133,7 +135,7 @@ export function CustomerHistory() {
   const customers = useCustomers(), [params, setParams] = useSearchParams()
   const c = customers.find((x) => x.id === params.get('customer')) ?? customers[0]
   return (
-    <Page actions={<Select aria-label="Customer" className="sm:!w-72" value={c?.id} onChange={(e) => setParams({ customer: e.target.value })} options={customers.map((x) => ({ value: x.id, label: `${x.name} (${x.code})` }))} />}>
+    <Page actions={<SearchSelect label="Customer" placeholder="Name, mobile or ID" className="sm:!w-72" value={c?.id} onChange={(id) => setParams({ customer: id })} options={customers.map((x) => ({ value: x.id, label: `${x.name} (${x.code})`, search: `${x.mobile} ${x.altMobile} ${x.email} ${x.b2b?.contactPerson ?? ''}` }))} />}>
       {c ? <><CustomerSummary c={c} /><HistoryTables key={c.id} id={c.id} /></> : <EmptyState title="No customers in this view" />}
     </Page>
   )

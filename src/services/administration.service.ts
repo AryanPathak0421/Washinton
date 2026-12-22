@@ -103,17 +103,33 @@ export function saveCompany(patch: Partial<CompanySettings>, what: string) {
   db.update('company', 'company', patch)
   audit('Configuration', `${what} updated`, 'Company settings')
 }
-export function saveWorkingDay(d: WorkingDay) {
-  rule(d.closed || d.open < d.close, `${d.day}: closing time must be after opening time.`)
-  db.update('workingDays', d.id, d)
+const placeOf = (id: string) => db.get('cities', id) ?? db.get('locations', id)
+const cityIdOf = (id: string) => db.get('locations', id)?.cityId ?? id
+/** Saves the company hours (`placeId` null) or the own hours of one city, Hub or Spoke. */
+export function saveWorkingHours(placeId: string | null, days: WorkingDay[]) {
+  for (const d of days) rule(d.closed || (d.open && d.close && d.open < d.close), `${d.day}: closing time must be after opening time.`)
+  if (!placeId) {
+    days.forEach((d) => db.update('workingDays', d.id, d))
+    audit('Configuration', 'Working hours updated', 'Company hours')
+    return
+  }
+  const had = db.get('placeHours', placeId)
+  if (had) db.update('placeHours', placeId, { days })
+  else db.insert('placeHours', { id: placeId, days })
+  audit('Configuration', 'Working hours updated', placeOf(placeId)!.name, { before: had ? 'Own hours' : 'Inherited', after: 'Own hours', cityId: cityIdOf(placeId) })
+}
+/** Drops the own hours of a place, so it follows its city or the company again. */
+export function clearWorkingHours(placeId: string) {
+  db.remove('placeHours', placeId)
+  audit('Configuration', 'Working hours reset', placeOf(placeId)!.name, { before: 'Own hours', after: 'Inherited', cityId: cityIdOf(placeId) })
 }
 export function saveHoliday(input: Omit<Holiday, 'id'>, id?: string) {
-  rule(input.kind !== 'Emergency closure' || (input.locationId && input.reason), 'An emergency closure needs a location and a reason.')
+  rule(input.kind !== 'Emergency closure' || (input.placeId && input.reason), 'An emergency closure needs a city, Hub or Spoke, and a reason.')
   if (id) db.update('holidays', id, input)
   else db.insert('holidays', { id: newId(), ...input })
-  audit('Configuration', `${input.kind} saved`, input.name, { reason: input.reason, after: input.date })
+  audit('Configuration', `${input.kind} saved`, input.name, { reason: input.reason, after: `${input.date}, ${input.placeId ? placeOf(input.placeId)!.name : 'every location'}`, cityId: input.placeId && cityIdOf(input.placeId) })
 }
 export function removeHoliday(h: Holiday) {
   db.remove('holidays', h.id)
-  audit('Configuration', `${h.kind} removed`, h.name, { before: h.date })
+  audit('Configuration', `${h.kind} removed`, h.name, { before: h.date, cityId: h.placeId && cityIdOf(h.placeId) })
 }

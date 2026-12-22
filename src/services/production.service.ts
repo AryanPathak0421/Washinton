@@ -1,6 +1,6 @@
-import type { Garment, Order, ProductionStage, Transfer, WashBatch } from '@/types'
+import { PRODUCTION_STAGES, type CustomStage, type Garment, type Order, type ProductionStage, type Transfer, type WashBatch } from '@/types'
 import { addOrderEvent, insertOrder } from './customers.service'
-import { audit, currentEmployee } from './session'
+import { audit, currentEmployee, isOwner } from './session'
 import { db, newId, nextCode, nowIso, rule } from './store'
 
 const garmentsOf = (orderId: string) => db.all('garments').filter((g) => g.orderId === orderId)
@@ -30,23 +30,57 @@ export function reprintQr(g: Garment) {
 }
 
 /* ---------- Floor ---------- */
+/** A custom section counts as the standard stage it follows. */
+const standardStage = (stage: string) => db.all('customStages').find((s) => s.name === stage)?.after ?? stage
+export const isFloorStage = (stage: string) => ['Sorting', 'Washing', 'Drying', 'Finishing / Ironing'].includes(standardStage(stage))
+/** Sorted garments, including those in a section before washing, that are not in a batch yet. */
+export const awaitsBatch = (g: Garment) => standardStage(g.stage) === 'Sorting' && !g.batchId
 function syncOrder(orderId: string) {
   const order = db.get('orders', orderId)!
   const list = eligible(orderId)
   if (!list.length || order.closedAt) return
-  const floor = ['Sorting', 'Washing', 'Drying', 'Finishing / Ironing']
-  const stage = list.some((g) => floor.includes(g.stage)) ? 'In Production' : list.some((g) => g.stage === 'QC') ? 'Quality Control' : list.some((g) => g.stage === 'Folding / Packing') ? 'Packing' : order.stage
+  const stage = list.some((g) => isFloorStage(g.stage)) ? 'In Production' : list.some((g) => g.stage === 'QC') ? 'Quality Control' : list.some((g) => g.stage === 'Folding / Packing') ? 'Packing' : order.stage
   if (stage !== order.stage && !['Ready', 'Out for Delivery'].includes(order.stage)) db.update('orders', orderId, { stage, timeline: addOrderEvent(order, `Moved to ${stage.toLowerCase()}`, '', true) })
 }
 const NEXT: Partial<Record<ProductionStage, ProductionStage>> = { Drying: 'Finishing / Ironing', 'Finishing / Ironing': 'QC' }
 /** Garments that need no wash go straight from sorting to finishing. */
-export const nextStage = (g: Garment): ProductionStage | undefined => (g.stage === 'Sorting' ? (g.service === 'Steam Iron' ? 'Finishing / Ironing' : undefined) : NEXT[g.stage as ProductionStage])
+export const nextStage = (g: Garment): ProductionStage | undefined => {
+  const stage = standardStage(g.stage)
+  return stage === 'Sorting' ? (g.service === 'Steam Iron' ? 'Finishing / Ironing' : undefined) : NEXT[stage as ProductionStage]
+}
 export function advanceGarments(list: Garment[]) {
   const moving = list.filter(nextStage)
   rule(moving.length, 'Nothing here can move forward.')
   moving.forEach((g) => db.update('garments', g.id, { stage: nextStage(g)!, stageSince: nowIso() }))
   new Set(moving.map((g) => g.orderId)).forEach(syncOrder)
   return moving.length
+}
+
+/* ---------- Custom sections ---------- */
+export const canEnterSection = (g: Garment, s: CustomStage) => g.stage !== s.name && !g.batchId && standardStage(g.stage) === s.after && (!s.hubId || s.hubId === g.hubId)
+export function moveToSection(s: CustomStage, list: Garment[]) {
+  rule(list.length && list.every((g) => canEnterSection(g, s)), `Only garments in ${s.after.toLowerCase()} that are not in a batch can move to ${s.name}.`)
+  list.forEach((g) => db.update('garments', g.id, { stage: s.name, stageSince: nowIso() }))
+}
+export function saveSection(input: Omit<CustomStage, 'id'>, id?: string) {
+  const name = input.name.trim(), before = db.get('customStages', id), same = (v: string) => v.toLowerCase() === name.toLowerCase()
+  rule(name && name.length <= 30, 'Use a name of up to 30 characters.')
+  rule(![...PRODUCTION_STAGES, 'Inspection', 'Awaiting Approval', 'Held'].some(same) && !db.all('customStages').some((s) => s.id !== id && same(s.name)), `${name} already exists. Choose another name.`)
+  rule(isOwner() || (input.hubId && (!before || before.hubId)), 'Only the Owner can manage a section for every Hub.')
+  rule(!before || !input.hubId || db.all('garments').every((g) => g.stage !== before.name || g.hubId === input.hubId), 'Garments from another Hub are in this section. Move them on first.')
+  const row = { ...input, name }
+  if (before) {
+    db.update('customStages', before.id, row)
+    if (before.name !== name) db.updateWhere('garments', (g) => g.stage === before.name, { stage: name })
+  } else db.insert('customStages', { id: newId(), ...row })
+  audit('Configuration', before ? 'Production section updated' : 'Production section created', name, { before: before?.name ?? '', after: `After ${row.after.toLowerCase()}`, cityId: db.get('locations', row.hubId)?.cityId ?? null })
+}
+export function removeSection(s: CustomStage) {
+  rule(isOwner() || s.hubId, 'Only the Owner can manage a section for every Hub.')
+  const inside = db.all('garments').filter((g) => g.stage === s.name).length
+  rule(!inside, `${s.name} still has ${inside} garment${inside === 1 ? '' : 's'}. Move them on first.`)
+  db.remove('customStages', s.id)
+  audit('Configuration', 'Production section removed', s.name, { cityId: db.get('locations', s.hubId)?.cityId ?? null })
 }
 
 /* ---------- Batches ---------- */
@@ -58,7 +92,7 @@ export function createBatch(input: { hubId: string; machineId: string; programme
   rule(hub?.type === 'Hub', 'Batches can only be created at a Hub.')
   rule(input.garmentIds.length, 'Select at least one garment.')
   const list = input.garmentIds.map((id) => db.get('garments', id)!)
-  rule(list.every((g) => g.hubId === hub.id && g.stage === 'Sorting' && !g.batchId), 'Only sorted garments at this Hub that are not in another batch can be added.')
+  rule(list.every((g) => g.hubId === hub.id && awaitsBatch(g)), 'Only sorted garments at this Hub that are not in another batch can be added.')
   const clash = list.find((g) => incompatible(g, input.programme))
   rule(!clash, `${clash?.code} is marked “${clash?.careRestriction}” and does not suit this programme.`)
   const machine = db.get('machines', input.machineId)

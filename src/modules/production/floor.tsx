@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react'
+import { MoreHorizontal, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChartCard } from '@/components/charts/charts'
@@ -6,15 +6,15 @@ import { DataTable } from '@/components/data/DataTable'
 import { FormDialog } from '@/components/data/EntityForm'
 import { Stats } from '@/components/data/Stats'
 import { OrderLink, TwoLine, UpdatedAt } from '@/components/domain/domain'
-import { Modal, useFeedback } from '@/components/ui/overlay'
-import { Button, Card, EmptyState, Field, Notice, Progress, Select } from '@/components/ui/primitives'
+import { Menu, MenuItem, Modal, useFeedback } from '@/components/ui/overlay'
+import { Button, Card, Checkbox, EmptyState, Field, IconButton, Notice, Progress, Select } from '@/components/ui/primitives'
 import { StatusBadge, TagId } from '@/components/ui/status'
-import { useCan, useCollection, useLookup, useNow, usePlaceName, useScope, useScoped } from '@/hooks/useData'
+import { useCan, useCollection, useLookup, useCurrentEmployee, useNow, usePlaceName, useScope, useScoped, useStages, type StageColumn } from '@/hooks/useData'
 import { Page } from '@/layouts/Page'
-import { advanceGarments, cancelBatch, completeBatch, createBatch, incompatible, nextStage, startBatch, weightOf } from '@/services/production.service'
+import { advanceGarments, approvedQuote, awaitsBatch, canEnterSection, cancelBatch, completeBatch, createBatch, incompatible, isFloorStage, issueQr, markReady, moveToSection, nextStage, packingState, passQc, removeSection, saveSection, startBatch, weightOf } from '@/services/production.service'
 import { db, newId, rule } from '@/services/store'
-import { PRODUCTION_STAGES, type Garment, type Machine } from '@/types'
-import { ago, date, dateTime, duration, kg, minutesSince } from '@/utils/format'
+import { SECTION_PLACES, type CustomStage, type Garment, type Machine, type PermissionAction, type PermissionModule, type ProductionStage } from '@/types'
+import { ago, date, dateTime, duration, kg, minutesSince, plural } from '@/utils/format'
 import { groupBy, isOpen, sum } from '@/utils/metrics'
 
 function useFloor() {
@@ -26,15 +26,16 @@ const SpokeNotice = () => { const { location } = useScope(); return location?.ty
 
 export function ProductionDashboard() {
   const garments = useFloor(), machines = useScoped('machines'), batches = useScoped('batches'), { now, refresh } = useNow(), navigate = useNavigate()
+  const stages = useStages().map((s) => s.name)
   const at = (s: string) => garments.filter((g) => g.stage === s)
   const running = batches.filter((b) => b.status === 'Running')
   const capacity = sum(machines.filter((m) => m.type === 'Washer' && m.status !== 'Maintenance'), (m) => m.capacityKg), load = sum(running, (b) => weightOf(b.garmentIds))
-  const oldest = PRODUCTION_STAGES.slice(0, 6).map((s) => { const l = at(s); return { s, n: l.length, mins: l.length ? Math.max(...l.map((g) => minutesSince(g.stageSince, now))) : 0 } }).filter((x) => x.n).sort((a, b) => b.mins - a.mins)
+  const oldest = stages.filter((s) => s !== 'Ready').map((s) => { const l = at(s); return { s, n: l.length, mins: l.length ? Math.max(...l.map((g) => minutesSince(g.stageSince, now))) : 0 } }).filter((x) => x.n).sort((a, b) => b.mins - a.mins)
   return (
     <Page actions={<UpdatedAt now={now} refresh={refresh} />}><SpokeNotice />
-      <Stats items={[{ label: 'On the floor', value: garments.filter((g) => ['Sorting', 'Washing', 'Drying', 'Finishing / Ironing'].includes(g.stage)).length, hint: 'Garments', to: '/production/stages' }, { label: 'Waiting for QC', value: at('QC').length, to: '/production/qc' }, { label: 'QC failed', value: garments.filter((g) => g.qcStatus === 'Failed').length, to: '/production/reprocessing', tone: 'red' }, { label: 'Wash load now', value: kg(load), hint: `of ${kg(capacity)} washer capacity` }]} />
+      <Stats items={[{ label: 'On the floor', value: garments.filter((g) => isFloorStage(g.stage)).length, hint: 'Garments', to: '/production/stages' }, { label: 'Waiting for QC', value: at('QC').length, to: '/production/qc' }, { label: 'QC failed', value: garments.filter((g) => g.qcStatus === 'Failed').length, to: '/production/reprocessing', tone: 'red' }, { label: 'Wash load now', value: kg(load), hint: `of ${kg(capacity)} washer capacity` }]} />
       <div className="grid gap-5 xl:grid-cols-3">
-        <ChartCard className="xl:col-span-2" title="Garments by stage" kind="bar" data={PRODUCTION_STAGES.map((s) => ({ stage: s, garments: at(s).length }))} x="stage" xLabel="Stage" series={[{ key: 'garments', label: 'Garments', color: 'var(--chart-1)' }]} />
+        <ChartCard className="xl:col-span-2" title="Garments by stage" kind="bar" data={stages.map((s) => ({ stage: s, garments: at(s).length }))} x="stage" xLabel="Stage" series={[{ key: 'garments', label: 'Garments', color: 'var(--chart-1)' }]} />
         <Card title="Longest waits" description="Oldest garment in each stage">{oldest.length ? <ul className="divide-y">{oldest.map((x) => <li key={x.s} className="flex items-center justify-between py-2.5 first:pt-0"><TwoLine top={x.s} bottom={`${x.n} garments`} /><span className="tnum font-semibold">{duration(x.mins)}</span></li>)}</ul> : <EmptyState title="The floor is clear" />}</Card>
       </div>
       <div className="grid gap-5 xl:grid-cols-2">
@@ -49,20 +50,99 @@ function MachineLoad({ m }: { m: Machine }) {
   return <li><div className="mb-1.5 flex items-center justify-between gap-3"><span><span className="font-medium">{m.name}</span> <span className="text-[13px] text-ink-mute">{city?.name}</span></span><span className="flex items-center gap-2.5"><span className="tnum text-[13px] text-ink-mute">{batch ? `${kg(load)} of ` : ''}{kg(m.capacityKg)}</span><StatusBadge status={m.status} /></span></div><Progress label={`${m.name} load`} value={load} max={m.capacityKg} tone={load / m.capacityKg > 0.95 ? 'warn' : 'brand'} /></li>
 }
 
+/** `group` lets one tick choose every row of the same order. */
+interface Candidate { id: string; title: string; detail: string; group?: string; run: () => void }
+interface AddConfig { from: string; verb: string; empty: string; link: [string, string]; permission: [PermissionModule, PermissionAction] }
+/** What brings work into each stage. Every option runs the same rule as that stage's own screen. */
+const ADD: Record<ProductionStage, AddConfig> = {
+  Sorting: { from: 'Approved orders waiting for QR labels. Adding one issues its labels.', verb: 'Issue labels and add', empty: 'No approved order is waiting for QR labels.', link: ['Garment QR', '/production/qr'], permission: ['Garments', 'create'] },
+  Washing: { from: 'Batches that are built and not started. Adding one starts the wash.', verb: 'Start wash', empty: 'No batch is waiting. Build one from the sorted garments.', link: ['Washing batches', '/production/batches'], permission: ['Production', 'edit'] },
+  Drying: { from: 'Batches in the wash. Adding one finishes the wash.', verb: 'Finish wash and add', empty: 'No batch is in the wash.', link: ['Washing batches', '/production/batches'], permission: ['Production', 'edit'] },
+  'Finishing / Ironing': { from: 'Orders in drying, and Steam Iron garments that need no wash.', verb: 'Add to finishing', empty: 'Nothing is in drying or waiting for ironing only.', link: ['Washing batches', '/production/batches'], permission: ['Production', 'edit'] },
+  QC: { from: 'Orders in finishing.', verb: 'Add to QC', empty: 'Nothing is in finishing.', link: ['Quality control', '/production/qc'], permission: ['Production', 'edit'] },
+  'Folding / Packing': { from: 'Garments waiting for QC. Tick only the ones you have checked: adding them records a QC pass.', verb: 'Pass QC and add', empty: 'No garment is waiting for QC.', link: ['Quality control', '/production/qc'], permission: ['Quality control', 'edit'] },
+  Ready: { from: 'Packed orders with every garment scanned. The customer will see them as Ready.', verb: 'Mark as Ready', empty: 'No order is fully scanned yet. Scan its garments in packing first.', link: ['Folding & packing', '/production/packing'], permission: ['Production', 'edit'] },
+}
+const sectionConfig = (s: CustomStage): AddConfig => ({ from: `Garments in ${s.after.toLowerCase()}. Tick only the ones that need ${s.name}.`, verb: 'Add', empty: `Nothing is in ${s.after.toLowerCase()} right now.`, link: ['Washing batches', '/production/batches'], permission: ['Production', 'edit'] })
+const configOf = (c: StageColumn) => (c.custom ? sectionConfig(c.custom) : ADD[c.name as ProductionStage])
+function useCandidates({ name: stage, custom }: StageColumn): Candidate[] {
+  const garments = useFloor(), orders = useScoped('orders'), batches = useScoped('batches'), order = useLookup('orders'), machine = useLookup('machines')
+  const size = (list: Garment[]) => `${plural(list.length, 'garment')}, ${kg(sum(list, (g) => g.weightKg))}`
+  const byOrder = (list: Garment[], from: (l: Garment[]) => string): Candidate[] => [...groupBy(list, (g) => g.orderId)].map(([id, l]) => ({ id, title: order(id)!.code, detail: `${size(l)}, ${from(l)}`, run: () => { advanceGarments(l) } }))
+  const batchRows = (status: 'Building' | 'Running', run: typeof startBatch) => batches.filter((b) => b.status === status).map((b) => ({ id: b.id, title: b.code, detail: `${plural(b.garmentIds.length, 'garment')}, ${kg(weightOf(b.garmentIds))}, ${machine(b.machineId)?.name ?? 'no machine assigned'}`, run: () => run(b) }))
+  // A garment already in a batch leaves sorting with that batch.
+  const into = garments.filter((g) => !g.batchId && nextStage(g) === stage)
+  if (custom) return garments.filter((g) => canEnterSection(g, custom)).sort((a, b) => a.orderId.localeCompare(b.orderId)).map((g) => ({ id: g.id, group: order(g.orderId)?.code, title: g.code!, detail: `${g.type}, ${g.colour.toLowerCase()}, ${g.service}`, run: () => moveToSection(custom, [g]) }))
+  switch (stage) {
+    case 'Sorting': return orders.filter((o) => ['Inspection', 'Awaiting Approval', 'In Production'].includes(o.stage) && approvedQuote(o.id)).flatMap((o) => {
+      const list = garments.filter((g) => g.orderId === o.id && !g.code && g.stage !== 'Held')
+      return list.length && list.every((g) => g.inspected) ? [{ id: o.id, title: o.code, detail: size(list), run: () => { issueQr(o) } }] : []
+    })
+    case 'Washing': return batchRows('Building', startBatch)
+    case 'Drying': return batchRows('Running', completeBatch)
+    case 'Folding / Packing': return garments.filter((g) => g.stage === 'QC' && g.qcStatus === 'Pending').map((g) => ({ id: g.id, title: g.code!, detail: `${g.type}, ${g.colour.toLowerCase()}, ${order(g.orderId)?.code}`, run: () => passQc(g) }))
+    case 'Ready': return orders.filter((o) => o.stage === 'Packing' && packingState(o.id).ok).map((o) => ({ id: o.id, title: o.code, detail: size(garments.filter((g) => g.orderId === o.id && g.stage !== 'Held')), run: () => markReady(o) }))
+    default: return byOrder(into, (l) => `from ${[...new Set(l.map((g) => g.stage.toLowerCase()))].join(' and ')}`)
+  }
+}
+function AddToStage({ stage, onClose, onAdded }: { stage: StageColumn; onClose: () => void; onAdded: () => void }) {
+  const c = configOf(stage), name = stage.custom || stage.name === 'QC' ? stage.name : stage.name.toLowerCase(), rows = useCandidates(stage), can = useCan(), { attempt } = useFeedback(), navigate = useNavigate()
+  const [ids, setIds] = useState<string[]>([]), [building, setBuilding] = useState(false)
+  const chosen = rows.filter((r) => ids.includes(r.id))
+  if (building) return <BatchBuilder onClose={() => setBuilding(false)} />
+  const build = stage.name === 'Washing' && can('Production', 'create') && <Button icon={Plus} onClick={() => setBuilding(true)}>Build batch</Button>
+  const pick = (list: string[], on: boolean) => setIds(on ? [...new Set([...ids, ...list])] : ids.filter((i) => !list.includes(i)))
+  const add = () => { if (attempt(() => chosen.forEach((r) => r.run()), `${chosen.length} added to ${name}.`)) { onAdded(); onClose() } }
+  return (
+    <Modal title={`Add to ${name}`} subtitle={c.from} onClose={onClose} footer={<>{rows.length > 0 && build}<Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!chosen.length} onClick={add}>{c.verb}{chosen.length > 0 && ` (${chosen.length})`}</Button></>}>
+      {rows.length ? [...groupBy(rows, (r) => r.group ?? '')].map(([group, list]) => (
+        <section key={group} className="mb-4 last:mb-0">
+          {group && <Checkbox className="border-b font-semibold" checked={list.every((r) => ids.includes(r.id))} onChange={(e) => pick(list.map((r) => r.id), e.target.checked)} label={`${group}, all ${list.length}`} />}
+          <ul className={group ? 'divide-y pl-6' : 'divide-y'}>{list.map((r) => <li key={r.id}><Checkbox className="py-2.5" checked={ids.includes(r.id)} onChange={(e) => pick([r.id], e.target.checked)} label={<TwoLine top={r.title} bottom={r.detail} />} /></li>)}</ul>
+        </section>
+      ))
+        : <EmptyState title="Nothing to add" action={build || <Button onClick={() => navigate(c.link[1])}>Open {c.link[0]}</Button>}>{c.empty}</EmptyState>}
+    </Modal>
+  )
+}
+
+const PLACE_LABEL: Record<CustomStage['after'], string> = { Sorting: 'After sorting, before washing', Drying: 'After drying, before finishing', 'Finishing / Ironing': 'After finishing, before QC' }
+function SectionDialog({ section, onClose }: { section?: CustomStage; onClose: () => void }) {
+  const hubs = useScoped('locations').filter((l) => l.type === 'Hub' && l.status !== 'Closed'), me = useCurrentEmployee(), companyWide = me.roles.includes('Owner / Director')
+  const options = [...(companyWide ? [{ value: 'all', label: 'Every Hub' }] : []), ...hubs.map((h) => ({ value: h.id, label: h.name }))]
+  return (
+    <FormDialog as="modal" size="sm" columns={1} title={section ? `Edit ${section.name}` : 'Add section'} subtitle="An extra step on the board, such as starching or stain treatment" defaults={section ? { ...section, hubId: section.hubId ?? 'all' } : { after: 'Drying', hubId: hubs.length === 1 ? hubs[0].id : options[0]?.value }} fields={[
+      { name: 'name', label: 'Section name', required: true, placeholder: 'Starching' },
+      { name: 'after', label: 'Position', type: 'select', required: true, options: SECTION_PLACES.map((s) => ({ value: s, label: PLACE_LABEL[s] })), help: 'QC and packing always stay last.' },
+      { name: 'hubId', label: 'Hub', type: 'select', required: true, options },
+    ]} submitLabel={section ? 'Save section' : 'Add section'} success={section ? 'Section saved.' : 'Section added.'} onClose={onClose} onSubmit={(v) => saveSection({ name: v.name, after: v.after, hubId: v.hubId === 'all' ? null : v.hubId }, section?.id)} />
+  )
+}
+
 export function StageBoard() {
   const garments = useFloor(), { now } = useNow(), can = useCan(), { attempt } = useFeedback(), order = useLookup('orders'), navigate = useNavigate()
-  const [selected, setSelected] = useState<string[]>([])
-  const stages = PRODUCTION_STAGES
+  const [selected, setSelected] = useState<string[]>([]), [adding, setAdding] = useState<StageColumn | null>(null), { location, cityId } = useScope()
+  const stages = useStages(), place = usePlaceName(), me = useCurrentEmployee(), { confirm } = useFeedback(), [section, setSection] = useState<CustomStage | 'new' | null>(null)
+  const manage = can('Production', 'approve') && location?.type !== 'Spoke'
+  const remove = async (s: CustomStage) => {
+    const { ok } = await confirm({ title: `Remove ${s.name}?`, body: 'The section leaves the board. It must be empty first.', confirmLabel: 'Remove section', danger: true })
+    if (ok) attempt(() => removeSection(s), `${s.name} removed.`)
+  }
   const moving = garments.filter((g) => selected.includes(g.id) && nextStage(g))
   return (
-    <Page actions={can('Production', 'edit') && <Button variant="primary" disabled={!moving.length} onClick={() => attempt(() => { advanceGarments(moving) }, `${moving.length} garments moved to the next stage.`) && setSelected([])}>Move {moving.length || ''} to next stage</Button>}><SpokeNotice />
-      <Notice>Washing moves by batch, QC by garment, and packing by scan. Tick orders in sorting, drying or finishing to move them here.</Notice>
+    <Page actions={<>{manage && <Button icon={Plus} onClick={() => setSection('new')}>Add section</Button>}{can('Production', 'edit') && <Button variant="primary" disabled={!moving.length} onClick={() => attempt(() => { advanceGarments(moving) }, `${moving.length} garments moved to the next stage.`) && setSelected([])}>Move {moving.length || ''} to next stage</Button>}</>}><SpokeNotice />
+      <Notice>Use Add on a stage to bring in the work that is ready for it. Washing moves by batch, QC by garment, and packing by scan. You can also tick orders here and move them to the next stage.</Notice>
       <div className="scroll-slim -mx-3.5 flex snap-x gap-3 overflow-x-auto px-3.5 pb-3 sm:mx-0 sm:px-0">
-        {stages.map((s) => {
+        {stages.map((column) => {
+          const { name: s, custom } = column
           const list = garments.filter((g) => g.stage === s), orders = [...groupBy(list, (g) => g.orderId)]
           return (
-            <section key={s} aria-label={s} className="flex max-h-[34rem] w-64 shrink-0 snap-start flex-col rounded-xl border bg-white shadow-card">
-              <header className="flex items-center justify-between border-b px-3 py-2.5"><h2 className="font-semibold">{s}</h2><span className="tnum rounded-full bg-canvas px-2 py-0.5 text-xs text-ink-soft">{list.length}</span></header>
+            <section key={s} aria-label={s} className={`flex max-h-[34rem] ${custom ? 'w-76' : 'w-64'} shrink-0 snap-start flex-col rounded-xl border bg-white shadow-card`}>
+              <header className="flex min-h-12 items-center gap-2 border-b py-2 pr-2 pl-3"><h2 className="truncate font-semibold" title={s}>{s}</h2><span className="tnum rounded-full bg-canvas px-2 py-0.5 text-xs text-ink-soft">{list.length}</span>{can(...configOf(column).permission) && location?.type !== 'Spoke' && <Button size="sm" icon={Plus} className="ml-auto" aria-label={`Add to ${s}`} onClick={() => setAdding(column)}>Add</Button>}{custom && manage && (custom.hubId || me.roles.includes('Owner / Director')) && (
+                <Menu label={`${s} options`} width="w-40" trigger={({ open, toggle }) => <IconButton icon={MoreHorizontal} label={`${s} options`} aria-expanded={open} onClick={toggle} className="-ml-1 !size-8" />}>
+                  {(close) => <><MenuItem onClick={() => { close(); setSection(custom) }}>Edit section</MenuItem><MenuItem onClick={() => { close(); remove(custom) }}>Remove section</MenuItem></>}
+                </Menu>)}</header>
+              {custom?.hubId && cityId === 'all' && <p className="border-b px-3 py-1.5 text-xs text-ink-mute">Only at {place(custom.hubId)}</p>}
               <ul className="scroll-slim flex-1 space-y-2 overflow-y-auto p-2">
                 {orders.map(([id, group]) => {
                   const ids = group.filter(nextStage).map((g) => g.id), failed = group.filter((g) => g.qcStatus === 'Failed').length
@@ -80,7 +160,10 @@ export function StageBoard() {
             </section>
           )
         })}
+        {manage && <button type="button" onClick={() => setSection('new')} className="flex min-h-40 w-64 shrink-0 snap-start flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-line-strong font-medium text-ink-soft hover:border-brand-500 hover:bg-brand-50 hover:text-brand-800"><Plus className="size-5" aria-hidden />Add section</button>}
       </div>
+      {section && <SectionDialog section={section === 'new' ? undefined : section} onClose={() => setSection(null)} />}
+      {adding && <AddToStage stage={adding} onClose={() => setAdding(null)} onAdded={() => setSelected([])} />}
     </Page>
   )
 }
@@ -99,7 +182,7 @@ export function Batches() {
   )
 }
 function BatchBuilder({ onClose }: { onClose: () => void }) {
-  const hubs = useScoped('locations').filter((l) => l.type === 'Hub' && l.status === 'Active'), garments = useFloor().filter((g) => g.stage === 'Sorting' && !g.batchId), machines = useCollection('machines').filter((m) => m.type === 'Washer' || m.type === 'Dry-clean unit'), { attempt } = useFeedback()
+  const hubs = useScoped('locations').filter((l) => l.type === 'Hub' && l.status === 'Active'), garments = useFloor().filter(awaitsBatch), machines = useCollection('machines').filter((m) => m.type === 'Washer' || m.type === 'Dry-clean unit'), { attempt } = useFeedback()
   const [hubId, setHub] = useState(hubs.find((h) => garments.some((g) => g.hubId === h.id))?.id ?? hubs[0]?.id ?? ''), [machineId, setMachine] = useState(''), [programme, setProgramme] = useState(PROGRAMMES[0]), [ids, setIds] = useState<string[]>([])
   const machine = machines.find((m) => m.id === machineId), load = weightOf(ids), over = !!machine && load > machine.capacityKg
   const clash = (g: Garment) => incompatible(g, programme)

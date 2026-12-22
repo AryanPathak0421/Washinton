@@ -1,8 +1,8 @@
-import type { City, CompanySettings, Employee, Holiday, Location, RolePolicy, WorkingDay } from './administration'
+import type { City, CompanySettings, Employee, Holiday, Location, PlaceHours, RolePolicy, WorkingDay } from './administration'
 import type { Address, Customer, Enquiry, Order, PickupRequest, Quotation } from './customers'
 import type { CashClosing, CreditNote, Delivery, Expense, GoodsReceipt, Invoice, Item, Payment, PrepaidTxn, PurchaseOrder, Refund, StockBalance, StockMovement, StockTransfer, Supplier } from './operations'
 import type { AppNotification, AuditLog, BackupRun, ExportJob, Integration, LoginEvent, NotificationRule, Session, SlaRule, SystemSetting } from './platform'
-import type { Bag, Garment, Machine, Transfer, WashBatch } from './production'
+import type { Bag, CustomStage, Garment, Machine, Transfer, WashBatch } from './production'
 
 export * from './administration'
 export * from './customers'
@@ -17,6 +17,7 @@ export interface Collections {
   employees: Employee
   rolePolicies: RolePolicy
   workingDays: WorkingDay
+  placeHours: PlaceHours
   holidays: Holiday
   company: CompanySettings
   customers: Customer
@@ -29,6 +30,7 @@ export interface Collections {
   bags: Bag
   transfers: Transfer
   machines: Machine
+  customStages: CustomStage
   batches: WashBatch
   deliveries: Delivery
   invoices: Invoice

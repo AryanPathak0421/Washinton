@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { hasPermission, useSession } from '@/services/session'
 import { db, subscribe } from '@/services/store'
-import type { CollectionKey, Collections, PermissionAction, PermissionModule } from '@/types'
+import { PRODUCTION_STAGES, type CollectionKey, type Collections, type CustomStage, type Holiday, type PermissionAction, type PermissionModule } from '@/types'
 
 export function useCollection<K extends CollectionKey>(key: K): Collections[K][] {
   return useSyncExternalStore(subscribe, () => db.all(key))
@@ -72,6 +72,37 @@ export function usePlaceName() {
     const a = address(id)
     return location(id)?.name ?? (a ? `${a.label}, ${a.locality}` : '—')
   }, [location, address])
+}
+
+export interface StageColumn { name: string; custom?: CustomStage }
+/** Production stages in order, with the custom sections of the Hubs in view placed after the stage they follow. */
+export function useStages(): StageColumn[] {
+  const sections = useCollection('customStages'), location = useLookup('locations'), { cityId } = useScope()
+  return useMemo(() => {
+    const visible = sections.filter((s) => cityId === 'all' || !s.hubId || location(s.hubId)?.cityId === cityId).reverse()
+    return PRODUCTION_STAGES.flatMap((name): StageColumn[] => [{ name }, ...visible.filter((s) => s.after === name).map((custom) => ({ name: custom.name, custom }))])
+  }, [sections, location, cityId])
+}
+/** Working hours for a city, Hub or Spoke. The nearest own hours win: location, then city, then company. */
+export function useWorkingHours() {
+  const company = useCollection('workingDays'), own = useLookup('placeHours'), location = useLookup('locations')
+  return useCallback((placeId: string | null | undefined) => own(placeId)?.days ?? own(location(placeId)?.cityId)?.days ?? company, [company, own, location])
+}
+export const weekdayOf = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })
+/** Whether a holiday or closure covers a Hub or Spoke, directly or through its city. */
+export function useHolidayCovers() {
+  const location = useLookup('locations')
+  return useCallback((h: Holiday, locationId: string | null | undefined) => !h.placeId || h.placeId === locationId || h.placeId === location(locationId)?.cityId, [location])
+}
+/** Explains why a local date-time (YYYY-MM-DDTHH:mm) does not suit a location: holiday, closed day or outside its hours. */
+export function useScheduleWarning() {
+  const holidays = useCollection('holidays'), covers = useHolidayCovers(), hoursOf = useWorkingHours()
+  return (locationId: string | undefined, at: string | undefined) => {
+    if (!at || !locationId) return undefined
+    const day = at.slice(0, 10), t = at.slice(11, 16)
+    const holiday = holidays.find((h) => h.date === day && covers(h, locationId)), w = hoursOf(locationId).find((x) => x.day === weekdayOf(day))
+    return holiday ? `Closed for ${holiday.name}. Choose another day.` : w?.closed ? `Closed on ${w.day}s.` : w && (t < w.open || t > w.close) ? `Outside working hours (${w.open} to ${w.close}).` : undefined
+  }
 }
 
 /** Re-renders on the configured KPI interval (never longer than 60 s). */

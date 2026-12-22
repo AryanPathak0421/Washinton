@@ -9,7 +9,7 @@ import { OtpInput } from '@/components/ui/OtpInput'
 import { Modal, useFeedback } from '@/components/ui/overlay'
 import { Avatar, Button, Card, Checkbox, DescriptionList, EmptyState, Field, Input, Notice } from '@/components/ui/primitives'
 import { StatusBadge, TagId } from '@/components/ui/status'
-import { isRiderOnly, useCan, useCollection, useCurrentEmployee, useLookup, useNow, usePlaceName, useScoped } from '@/hooks/useData'
+import { isRiderOnly, useCan, useCollection, useCurrentEmployee, useHolidayCovers, useLookup, useNow, usePlaceName, useScheduleWarning, useScope, useScoped, useWorkingHours, weekdayOf } from '@/hooks/useData'
 import { Page } from '@/layouts/Page'
 import { confirmCollection, confirmDelivery, DEMO_OTP, failDelivery, receiveRiderCash, releaseCheck, scheduleDelivery, startDelivery, toggleDuty } from '@/services/operations.service'
 import type { Delivery, Employee, Order } from '@/types'
@@ -31,14 +31,8 @@ function useColumns(): Column<Delivery>[] {
   ]
 }
 function ScheduleDialog({ d, onClose }: { d: Delivery; onClose: () => void }) {
-  const riders = useCollection('employees').filter((e) => e.rider && e.status === 'Active' && e.cityId === d.cityId), holidays = useCollection('holidays'), days = useCollection('workingDays')
-  const warning = (v: string) => {
-    if (!v) return undefined
-    const day = v.slice(0, 10), holiday = holidays.find((h) => h.date === day && (!h.locationId || h.locationId === d.hubId)), w = days.find((x) => x.day === new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' }))
-    const t = v.slice(11, 16)
-    return holiday ? `${holiday.name} is a holiday. Choose another day.` : w?.closed ? `Closed on ${w.day}s.` : w && (t < w.open || t > w.close) ? `Outside working hours (${w.open} to ${w.close}).` : undefined
-  }
-  return <FormDialog as="modal" size="sm" columns={1} title={d.status === 'Failed attempt' ? 'Reschedule delivery' : d.riderId ? 'Change delivery' : 'Schedule delivery'} subtitle={d.code} fields={[{ name: 'riderId', label: 'Rider', type: 'select', required: true, options: riders.map((r) => ({ value: r.id, label: `${r.name} (${r.rider!.onDuty ? 'on duty' : 'off duty'})` })) }, { name: 'at', label: 'Delivery time', type: 'datetime-local', required: true, help: (v) => warning(v.at) ?? 'Agree the time with the customer by phone.' }]} defaults={{ riderId: d.riderId ?? '', at: toLocalInput(new Date(Math.max(Date.now() + 3_600_000, new Date(d.scheduledAt).getTime())).toISOString()) }} submitLabel="Schedule" success="Delivery scheduled." onClose={onClose} onSubmit={(v) => scheduleDelivery(d, v.riderId, fromLocalInput(v.at))} />
+  const riders = useCollection('employees').filter((e) => e.rider && e.status === 'Active' && e.cityId === d.cityId), warning = useScheduleWarning()
+  return <FormDialog as="modal" size="sm" columns={1} title={d.status === 'Failed attempt' ? 'Reschedule delivery' : d.riderId ? 'Change delivery' : 'Schedule delivery'} subtitle={d.code} fields={[{ name: 'riderId', label: 'Rider', type: 'select', required: true, options: riders.map((r) => ({ value: r.id, label: `${r.name} (${r.rider!.onDuty ? 'on duty' : 'off duty'})` })) }, { name: 'at', label: 'Delivery time', type: 'datetime-local', required: true, help: (v) => warning(d.hubId, v.at) ?? 'Agree the time with the customer by phone.' }]} defaults={{ riderId: d.riderId ?? '', at: toLocalInput(new Date(Math.max(Date.now() + 3_600_000, new Date(d.scheduledAt).getTime())).toISOString()) }} submitLabel="Schedule" success="Delivery scheduled." onClose={onClose} onSubmit={(v) => scheduleDelivery(d, v.riderId, fromLocalInput(v.at))} />
 }
 
 export function DeliveryDashboard() {
@@ -66,16 +60,16 @@ export function DeliveryAssignments() {
   )
 }
 export function DeliverySchedule() {
-  const rows = useDeliveries(), employee = useLookup('employees'), order = useLookup('orders'), address = useLookup('addresses'), holidays = useCollection('holidays'), hours = useCollection('workingDays'), columns = useColumns(), can = useCan(), [edit, setEdit] = useState<Delivery | null>(null)
+  const rows = useDeliveries(), employee = useLookup('employees'), order = useLookup('orders'), address = useLookup('addresses'), holidays = useCollection('holidays'), covers = useHolidayCovers(), hoursOf = useWorkingHours(), { cityId } = useScope(), hubs = useCollection('locations').filter((l) => l.type === 'Hub' && (cityId === 'all' ? l.status === 'Active' : l.cityId === cityId)), columns = useColumns(), can = useCan(), [edit, setEdit] = useState<Delivery | null>(null)
   const days = Array.from({ length: 7 }, (_, i) => isoDay(new Date(Date.now() + i * 86_400_000)))
   return (
     <Page>
       <section><h2 className="mb-3 text-[15px] font-semibold">Waiting for a time</h2><DataTable rows={rows.filter((d) => ['To schedule', 'Failed attempt'].includes(d.status))} columns={columns} pageSize={5} emptyTitle="Every delivery has a time" actions={can('Delivery', 'edit') ? (d) => [{ label: d.status === 'Failed attempt' ? 'Reschedule' : 'Schedule', primary: true, onClick: () => setEdit(d) }] : undefined} /></section>
       <section><h2 className="mb-3 text-[15px] font-semibold">Next 7 days</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7">{days.map((day) => {
-          const list = rows.filter((d) => d.status === 'Scheduled' && isoDay(d.scheduledAt) === day).sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt)), name = new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' }), w = hours.find((h) => h.day === name), holiday = holidays.find((h) => h.date === day && !h.locationId)
-          const shut = holiday?.name ?? (w?.closed ? 'Closed' : '')
-          return <div key={day} className={`min-h-36 rounded-xl border p-3 ${shut ? 'bg-canvas' : 'bg-white shadow-card'}`}><p className="font-semibold">{name.slice(0, 3)} {shortDate(`${day}T12:00:00Z`)}</p><p className="mb-2 text-xs text-ink-mute">{shut || `${w?.open} to ${w?.close}`}</p><ul className="space-y-1.5">{list.map((d) => <li key={d.id}><button type="button" disabled={!can('Delivery', 'edit')} onClick={() => setEdit(d)} className="w-full rounded-lg border-l-3 border-brand-500 bg-brand-50 px-2 py-1.5 text-left text-[13px] hover:bg-brand-100"><span className="tnum font-semibold">{time(d.scheduledAt)}</span> {address(order(d.orderId)?.destinationId)?.locality}<span className="block text-xs text-ink-mute">{employee(d.riderId)?.name}</span></button></li>)}{!list.length && !shut && <li className="text-[13px] text-ink-mute">Free</li>}</ul></div>
+          const list = rows.filter((d) => d.status === 'Scheduled' && isoDay(d.scheduledAt) === day).sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt)), name = weekdayOf(day), at = hubs.map((l) => { const h = holidays.find((x) => x.date === day && covers(x, l.id)), w = hoursOf(l.id).find((x) => x.day === name)!; return { hub: l.name, off: h?.name, shut: !!h || w.closed, text: h?.name ?? (w.closed ? 'Closed' : `${w.open} to ${w.close}`) } })
+          const same = new Set(at.map((x) => x.text)).size === 1, shut = same && at[0].shut, some = at.filter((x) => x.off).map((x) => `${x.hub}: ${x.off}`).join(', ')
+          return <div key={day} className={`min-h-36 rounded-xl border p-3 ${shut ? 'bg-canvas' : 'bg-white shadow-card'}`}><p className="font-semibold">{name.slice(0, 3)} {shortDate(`${day}T12:00:00Z`)}</p><p className="mb-2 text-xs text-ink-mute">{same ? at[0].text : some || 'Hours differ by Hub'}</p><ul className="space-y-1.5">{list.map((d) => <li key={d.id}><button type="button" disabled={!can('Delivery', 'edit')} onClick={() => setEdit(d)} className="w-full rounded-lg border-l-3 border-brand-500 bg-brand-50 px-2 py-1.5 text-left text-[13px] hover:bg-brand-100"><span className="tnum font-semibold">{time(d.scheduledAt)}</span> {address(order(d.orderId)?.destinationId)?.locality}<span className="block text-xs text-ink-mute">{employee(d.riderId)?.name}</span></button></li>)}{!list.length && !shut && <li className="text-[13px] text-ink-mute">Free</li>}</ul></div>
         })}</div>
       </section>
       <Notice>Customer Care agrees delivery times with customers. Automated self-scheduling is not part of this release.</Notice>

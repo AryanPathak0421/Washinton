@@ -8,10 +8,10 @@ import { Stats, type Stat } from '@/components/data/Stats'
 import { CustomerName, OrderLink, TwoLine } from '@/components/domain/domain'
 import { Card, EmptyState, Notice, Progress, Select } from '@/components/ui/primitives'
 import { StatusBadge, TagId } from '@/components/ui/status'
-import { useCollection, useLookup, usePlaceName, useScope, useScoped } from '@/hooks/useData'
+import { useCollection, useLookup, usePlaceName, useScope, useScoped, useStages } from '@/hooks/useData'
 import { Page } from '@/layouts/Page'
 import { invoiceDue } from '@/services/operations.service'
-import { PRODUCTION_STAGES, type Order } from '@/types'
+import type { Order } from '@/types'
 import { date, dateTime, inr, inrCompact, number } from '@/utils/format'
 import { SERVICE_OPTIONS } from '@/utils/catalogue'
 import { groupBy, isOpen, revenueOf, sum, trend } from '@/utils/metrics'
@@ -141,10 +141,10 @@ export function DeliveryReport() {
   )
 }
 export function ProductionReport() {
-  const r = useReport('30'), ids = new Set(r.inPeriod.map((o) => o.id)), garments = useScoped('garments').filter((g) => ids.has(g.orderId) && (!r.service || g.service === r.service)), batches = useScoped('batches'), machine = useLookup('machines'), checked = garments.filter((g) => g.qcAttempts > 0)
+  const r = useReport('30'), stages = useStages(), ids = new Set(r.inPeriod.map((o) => o.id)), garments = useScoped('garments').filter((g) => ids.has(g.orderId) && (!r.service || g.service === r.service)), batches = useScoped('batches'), machine = useLookup('machines'), checked = garments.filter((g) => g.qcAttempts > 0)
   return (
     <Report r={r} name="Production report" rows={garments.length} stats={[{ label: 'Garments', value: garments.length, hint: 'With garment-level records' }, { label: 'Ready or delivered', value: garments.filter((g) => g.stage === 'Ready').length }, { label: 'Passed QC first time', value: pct(checked.filter((g) => g.qcStatus === 'Passed' && g.qcAttempts === 1).length, checked.length) }, { label: 'Held', value: garments.filter((g) => g.stage === 'Held').length }]}>
-      <div className="grid gap-5 lg:grid-cols-2"><ChartCard title="Garments by stage" kind="bar" data={PRODUCTION_STAGES.map((s) => ({ stage: s, total: garments.filter((g) => g.stage === s).length }))} x="stage" xLabel="Stage" series={one('total', 'Garments')} /><ChartCard title="Garments by service" kind="rows" data={count(garments, (g) => g.service, 'k')} x="k" xLabel="Service" series={one('total', 'Garments')} /></div>
+      <div className="grid gap-5 lg:grid-cols-2"><ChartCard title="Garments by stage" kind="bar" data={stages.map(({ name: s }) => ({ stage: s, total: garments.filter((g) => g.stage === s).length }))} x="stage" xLabel="Stage" series={one('total', 'Garments')} /><ChartCard title="Garments by service" kind="rows" data={count(garments, (g) => g.service, 'k')} x="k" xLabel="Service" series={one('total', 'Garments')} /></div>
       <section><h2 className="mb-3 text-[15px] font-semibold">Batches</h2><DataTable rows={batches} emptyTitle="No batches" columns={[{ key: 'c', header: 'Batch', cell: (b) => <TagId muted>{b.code}</TagId>, mobile: 'title' }, { key: 'm', header: 'Machine', cell: (b) => machine(b.machineId)?.name ?? '—' }, { key: 'g', header: 'Garments', align: 'right', cell: (b) => b.garmentIds.length }, { key: 'st', header: 'Started', cell: (b) => dateTime(b.startedAt) }, { key: 'e', header: 'Finished', cell: (b) => dateTime(b.completedAt) }, { key: 's', header: 'Status', cell: (b) => <StatusBadge status={b.status} />, mobile: 'status' }]} /></section>
     </Report>
   )

@@ -8,7 +8,7 @@ import { CustomerName, OrderLink, Stepper, Timeline, TwoLine } from '@/component
 import { useFeedback } from '@/components/ui/overlay'
 import { Avatar, Button, Card, DescriptionList, EmptyState, Notice } from '@/components/ui/primitives'
 import { StatusBadge, TagId } from '@/components/ui/status'
-import { isRiderOnly, useCan, useCollection, useCurrentEmployee, useLookup, useRecord, useScoped } from '@/hooks/useData'
+import { isRiderOnly, useCan, useCollection, useCurrentEmployee, useLookup, useRecord, useScheduleWarning, useScoped } from '@/hooks/useData'
 import { Page } from '@/layouts/Page'
 import { NotFound } from '@/pages/NotFound'
 import { advancePickup, assignPickup, checkCoverage, createPickup, suggestSpoke, type PickupInput } from '@/services/customers.service'
@@ -26,15 +26,15 @@ export function RiderPicker(cityId: string) {
   return { name: 'riderId', label: 'Rider', type: 'select' as const, required: true, options: useCollection('employees').filter((e) => e.rider && e.status === 'Active' && e.cityId === cityId).map((e) => ({ value: e.id, label: `${e.name} (${e.rider!.vehicle}${e.rider!.onDuty ? ', on duty' : ', off duty'})` })) }
 }
 function AssignDialog({ p, onClose }: { p: PickupRequest; onClose: () => void }) {
-  const rider = RiderPicker(p.cityId)
-  return <FormDialog as="modal" size="sm" columns={1} title={p.riderId ? 'Reassign pickup' : 'Assign pickup'} subtitle={p.code} fields={[rider, { name: 'at', label: 'Pickup time', type: 'datetime-local', required: true, help: 'Keep within working hours and outside holidays.' }]} defaults={{ riderId: p.riderId ?? '', at: toLocalInput(p.scheduledAt) }} submitLabel="Assign rider" success="Rider assigned." onClose={onClose} onSubmit={(v) => assignPickup(p, v.riderId, fromLocalInput(v.at))} />
+  const rider = RiderPicker(p.cityId), warning = useScheduleWarning()
+  return <FormDialog as="modal" size="sm" columns={1} title={p.riderId ? 'Reassign pickup' : 'Assign pickup'} subtitle={p.code} fields={[rider, { name: 'at', label: 'Pickup time', type: 'datetime-local', required: true, help: (v) => warning(p.hubId, v.at) ?? 'Keep within working hours and outside holidays.' }]} defaults={{ riderId: p.riderId ?? '', at: toLocalInput(p.scheduledAt) }} submitLabel="Assign rider" success="Rider assigned." onClose={onClose} onSubmit={(v) => assignPickup(p, v.riderId, fromLocalInput(v.at))} />
 }
 function NewPickup({ onClose }: { onClose: () => void }) {
-  const customers = useCollection('customers'), addresses = useCollection('addresses'), city = useLookup('cities'), navigate = useNavigate()
+  const customers = useCollection('customers'), addresses = useCollection('addresses'), city = useLookup('cities'), hubs = useCollection('locations').filter((l) => l.type === 'Hub'), warning = useScheduleWarning(), navigate = useNavigate()
   return <FormDialog title="New pickup request" subtitle="Creates a request with its own Pickup ID, not an order" fields={[
     { name: 'customerId', label: 'Customer', type: 'select', required: true, wide: true, options: customers.map((c) => ({ value: c.id, label: `${c.name} (${c.code})${c.status === 'Blacklisted' ? ', blacklisted' : ''}`, disabled: c.status === 'Blacklisted' })) },
     { name: 'addressId', label: 'Pickup address', type: 'select', required: true, wide: true, show: (v) => !!v.customerId, options: (v) => addresses.filter((a) => a.customerId === v.customerId).map((a) => ({ value: a.id, label: `${a.label}: ${a.locality}, ${city(a.cityId)?.name} ${a.pin}` })), help: (v) => { const a = addresses.find((x) => x.id === v.addressId); if (!a) return 'The address decides the operating city and Hub.'; const c = checkCoverage(a); return c.ok ? `${c.message} Suggested Spoke: ${suggestSpoke(a.cityId, a.pin)?.name ?? 'none eligible, goes to the Hub'}.` : c.message } },
-    { name: 'services', label: 'Services', type: 'multi', options: SERVICE_OPTIONS, required: true }, { name: 'at', label: 'Preferred time', type: 'datetime-local', required: true }, { name: 'source', label: 'Requested through', type: 'select', options: ['Customer Care', 'Store Panel'], required: true },
+    { name: 'services', label: 'Services', type: 'multi', options: SERVICE_OPTIONS, required: true }, { name: 'at', label: 'Preferred time', type: 'datetime-local', required: true, help: (v) => { const a = addresses.find((x) => x.id === v.addressId); return warning(hubs.find((h) => h.cityId === a?.cityId)?.id, v.at) } }, { name: 'source', label: 'Requested through', type: 'select', options: ['Customer Care', 'Store Panel'], required: true },
   ]} defaults={{ source: 'Customer Care', at: toLocalInput(new Date(Date.now() + 3_600_000 * 4).toISOString()) }} submitLabel="Create request" success="Pickup request created." onClose={onClose} onSubmit={(v) => { const id = createPickup({ customerId: v.customerId, addressId: v.addressId, services: v.services, scheduledAt: fromLocalInput(v.at), source: v.source } as PickupInput); navigate(`/pickups/${id}`) }} />
 }
 

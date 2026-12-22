@@ -8,12 +8,12 @@ import { CustomerName, HubSpokeMap, TwoLine } from '@/components/domain/domain'
 import { useFeedback } from '@/components/ui/overlay'
 import { Button, Card, DescriptionList, EmptyState, Notice, Select } from '@/components/ui/primitives'
 import { StatusBadge, TagId } from '@/components/ui/status'
-import { useCan, useCollection, useLookup, useRecord, useScoped } from '@/hooks/useData'
+import { useCan, useCollection, useHolidayCovers, useLookup, useRecord, useScoped, useWorkingHours, weekdayOf } from '@/hooks/useData'
 import { Page } from '@/layouts/Page'
 import { NotFound } from '@/pages/NotFound'
 import { saveCity, saveHub, saveSpoke, setCityStatus, type CityInput, type LocationInput } from '@/services/administration.service'
 import type { City, CityStatus, Location } from '@/types'
-import { date, dateTime, kg } from '@/utils/format'
+import { date, dateTime, isoDay, kg } from '@/utils/format'
 import { isOpen, sum } from '@/utils/metrics'
 import { z } from 'zod'
 
@@ -142,9 +142,10 @@ export function LocationDetails() {
   const employees = useCollection('employees').filter((e) => e.locationId === id || (location && e.roles.includes('City Manager') && e.cityId === location.cityId))
   const orders = useCollection('orders').filter((o) => (location?.type === 'Hub' ? o.hubId === id : o.receivingLocationId === id))
   const machines = useCollection('machines').filter((m) => m.hubId === id), stock = useCollection('stock').filter((s) => s.locationId === id)
-  const holidays = useCollection('holidays').filter((h) => h.locationId === id)
+  const covers = useHolidayCovers()
+  const holidays = useCollection('holidays').filter((h) => h.placeId && covers(h, id) && h.date >= isoDay(new Date()))
   const locations = useCollection('locations').filter((l) => l.cityId === location?.cityId)
-  const navigate = useNavigate(), can = useCan()
+  const navigate = useNavigate(), can = useCan(), today = useWorkingHours()(id).find((d) => d.day === weekdayOf(isoDay(new Date())))!
   const [edit, setEdit] = useState(false)
   if (!location || !city) return <NotFound />
   const hub = location.type === 'Hub'
@@ -153,7 +154,7 @@ export function LocationDetails() {
       actions={<><Select aria-label="Switch location" className="!w-48" value={location.id} onChange={(e) => navigate(`/locations/${e.target.value}`)} options={locations.map((l) => ({ value: l.id, label: l.name }))} />{can('Cities & locations', 'edit') && <Button icon={Pencil} onClick={() => setEdit(true)}>Edit</Button>}</>}>
       <Stats items={[{ label: 'Open orders', value: orders.filter(isOpen).length }, { label: hub ? 'All orders processed' : 'All orders received', value: orders.length }, { label: 'Team', value: employees.length }, { label: 'Low stock items', value: stock.filter((s) => s.qty <= s.minQty).length }]} />
       <div className="grid gap-5 xl:grid-cols-3">
-        <Card title="Details" className="xl:col-span-2"><DescriptionList columns={3} items={[['Code', location.code], ['City', city.name], ['Phone', location.phone], ['Address', location.address], ['Locality', `${location.locality}, ${location.pin}`], ['Opened', date(location.openedOn)], ...(hub ? [['PIN codes covered', city.pins.join(', ')] as [string, string], ['Machines', String(machines.length)] as [string, string], ['Rated capacity', kg(sum(machines, (m) => m.capacityKg))] as [string, string]] : [])]} />{holidays.map((h) => <Notice key={h.id} tone="warning" className="mt-4">{h.name} on {date(h.date)}. {h.reason}</Notice>)}</Card>
+        <Card title="Details" className="xl:col-span-2"><DescriptionList columns={3} items={[['Code', location.code], ['City', city.name], ['Phone', location.phone], ['Address', location.address], ['Locality', `${location.locality}, ${location.pin}`], ['Opened', date(location.openedOn)], ['Hours today', today.closed ? 'Closed' : `${today.open} to ${today.close}`], ...(hub ? [['PIN codes covered', city.pins.join(', ')] as [string, string], ['Machines', String(machines.length)] as [string, string], ['Rated capacity', kg(sum(machines, (m) => m.capacityKg))] as [string, string]] : [])]} />{holidays.map((h) => <Notice key={h.id} tone="warning" className="mt-4">{h.name} on {date(h.date)}. {h.reason}</Notice>)}</Card>
         <Card title="Network"><HubSpokeMap city={city} activeId={location.id} onSelect={(l) => navigate(`/locations/${l}`)} /></Card>
         <Card title="Team" className="xl:col-span-1">{employees.length ? <ul className="divide-y">{employees.map((e) => <li key={e.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0"><TwoLine top={e.name} bottom={e.roles.join(', ')} /><StatusBadge status={e.status} /></li>)}</ul> : <EmptyState title="No one assigned">Assign employees from the Employees screen.</EmptyState>}</Card>
         <div className="min-w-0 xl:col-span-2"><DataTable rows={orders} pageSize={6} onRowClick={(o) => navigate(`/orders/${o.id}`)} emptyTitle="No orders yet" columns={[{ key: 'code', header: 'Order ID', cell: (o) => <TagId>{o.code}</TagId>, mobile: 'title' }, { key: 'customer', header: 'Customer', cell: (o) => <CustomerName id={o.customerId} /> }, { key: 'intake', header: 'Intake', cell: (o) => o.intake }, { key: 'stage', header: 'Status', cell: (o) => <StatusBadge status={o.stage} />, mobile: 'status' }, { key: 'at', header: 'Received', cell: (o) => dateTime(o.createdAt) }]} /></div>

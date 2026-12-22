@@ -9,11 +9,11 @@ import { Stats } from '@/components/data/Stats'
 import { CustomerName, HubSpokeMap, SlaBadge, UpdatedAt } from '@/components/domain/domain'
 import { Button, Card, EmptyState, Progress } from '@/components/ui/primitives'
 import { StatusBadge, TagId } from '@/components/ui/status'
-import { useCan, useCollection, useCurrentEmployee, useLookup, useScope, useScoped } from '@/hooks/useData'
+import { useCan, useCollection, useCurrentEmployee, useLookup, useScope, useScoped, useStages } from '@/hooks/useData'
 import { useWorkItems } from '@/hooks/useWorkItems'
 import { Page } from '@/layouts/Page'
 import { invoiceDue } from '@/services/operations.service'
-import { ORDER_STAGES, PRODUCTION_STAGES, type Order } from '@/types'
+import { ORDER_STAGES, type Order } from '@/types'
 import { dateTime, inr, inrCompact, number, plural } from '@/utils/format'
 import { isOpen, revenueOf, sum, trend } from '@/utils/metrics'
 import { inRange, presetRange, rangeLabel } from '@/utils/range'
@@ -35,7 +35,7 @@ export function Dashboard() {
   const overdue = work.filter((w) => w.state === 'Overdue')
   const isSpoke = location?.type === 'Spoke'
   const stageCounts = ORDER_STAGES.map((s) => ({ stage: s, orders: active.filter((o) => o.stage === s).length })).filter((s) => s.orders)
-  const floor = PRODUCTION_STAGES.map((s) => ({ stage: s, garments: garments.filter((g) => g.stage === s && active.some((o) => o.id === g.orderId)).length }))
+  const floor = useStages().map(({ name: s }) => ({ stage: s, garments: garments.filter((g) => g.stage === s && active.some((o) => o.id === g.orderId)).length }))
   const performance = cityId === 'all'
     ? cities.filter((c) => c.status === 'Active').map((c) => ({ id: c.id, name: c.name, list: allOrders.filter((o) => o.cityId === c.id && inRange(o.createdAt, range)), open: allOrders.filter((o) => o.cityId === c.id && isOpen(o)).length, late: work.filter((w) => w.cityId === c.id && w.state === 'Overdue').length }))
     : locations.filter((l) => l.cityId === cityId && l.status === 'Active').map((l) => ({ id: l.id, name: l.name, list: allOrders.filter((o) => o.receivingLocationId === l.id && inRange(o.createdAt, range)), open: allOrders.filter((o) => o.receivingLocationId === l.id && isOpen(o)).length, late: work.filter((w) => (w.orderId ? allOrders.find((o) => o.id === w.orderId)?.receivingLocationId : w.locationId) === l.id && w.state === 'Overdue').length }))

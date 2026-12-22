@@ -102,10 +102,10 @@ export const workingDays: WorkingDay[] = ['Monday', 'Tuesday', 'Wednesday', 'Thu
 
 const year = new Date().getFullYear()
 export const holidays: Holiday[] = [
-  { id: 'h1', name: 'Christmas Day', date: `${year}-12-25`, kind: 'Company holiday', locationId: null, reason: '' },
-  { id: 'h2', name: 'Republic Day', date: `${year + 1}-01-26`, kind: 'Company holiday', locationId: null, reason: '' },
-  { id: 'h3', name: 'Independence Day', date: `${year + 1}-08-15`, kind: 'Company holiday', locationId: null, reason: '' },
-  { id: 'h4', name: 'Power maintenance', date: dateOnly(daysAgo(-9)), kind: 'Emergency closure', locationId: 'koc-s2', reason: 'Scheduled supply shutdown notified by the building.' },
+  { id: 'h1', name: 'Christmas Day', date: `${year}-12-25`, kind: 'Holiday', placeId: null, reason: '' },
+  { id: 'h2', name: 'Republic Day', date: `${year + 1}-01-26`, kind: 'Holiday', placeId: null, reason: '' },
+  { id: 'h3', name: 'Independence Day', date: `${year + 1}-08-15`, kind: 'Holiday', placeId: null, reason: '' },
+  { id: 'h4', name: 'Power maintenance', date: dateOnly(daysAgo(-9)), kind: 'Emergency closure', placeId: 'koc-s2', reason: 'Scheduled supply shutdown notified by the building.' },
 ]
 
 export const company: CompanySettings[] = [{

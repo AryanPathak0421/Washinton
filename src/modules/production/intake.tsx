@@ -9,12 +9,12 @@ import { CustomerName, OrderLink, Stepper, TwoLine } from '@/components/domain/d
 import { Modal, useFeedback } from '@/components/ui/overlay'
 import { Button, Card, DescriptionList, EmptyState, Field, Input, Notice, Select } from '@/components/ui/primitives'
 import { StatusBadge, TagId } from '@/components/ui/status'
-import { isRiderOnly, useCan, useCollection, useCurrentEmployee, useLookup, usePlaceName, useRecord, useScope, useScoped } from '@/hooks/useData'
+import { isRiderOnly, useCan, useCollection, useCurrentEmployee, useLookup, usePlaceName, useRecord, useScope, useScoped, useStages } from '@/hooks/useData'
 import { Page } from '@/layouts/Page'
 import { NotFound } from '@/pages/NotFound'
 import { holdGarment, inspectGarment, releaseHold } from '@/services/customers.service'
-import { acknowledgeReceiver, acknowledgeSender, approvedQuote, createTransfer, issueQr, markArrived, reprintQr } from '@/services/production.service'
-import { PRODUCTION_STAGES, type Garment, type Transfer } from '@/types'
+import { isFloorStage, acknowledgeReceiver, acknowledgeSender, approvedQuote, createTransfer, issueQr, markArrived, reprintQr } from '@/services/production.service'
+import type { Garment, Transfer } from '@/types'
 import { ago, dateTime, fromLocalInput, kg, toLocalInput } from '@/utils/format'
 import { GARMENT_OPTIONS, SERVICE_OPTIONS } from '@/utils/catalogue'
 
@@ -149,10 +149,10 @@ function InspectForm({ g, photoCount, onClose, children }: { g: Garment; photoCo
 
 /* ---------- Garments ---------- */
 export function Garments() {
-  const { inScope } = useScope(), orders = useLookup('orders'), rows = useCollection('garments').filter(inScope), navigate = useNavigate(), batch = useLookup('batches')
+  const stages = useStages(), { inScope } = useScope(), orders = useLookup('orders'), rows = useCollection('garments').filter(inScope), navigate = useNavigate(), batch = useLookup('batches')
   return (
     <Page>
-      <DataTable rows={rows} tabs={[{ value: 'floor', label: 'On the floor', match: (g) => ['Sorting', 'Washing', 'Drying', 'Finishing / Ironing', 'QC', 'Folding / Packing'].includes(g.stage) }, { value: 'pre', label: 'Before approval', match: (g) => ['Inspection', 'Awaiting Approval'].includes(g.stage) }, { value: 'held', label: 'Held', match: (g) => g.stage === 'Held' }, { value: 'all', label: 'All', match: () => true }]} searchText={(g) => `${g.code ?? ''} ${orders(g.orderId)?.code} ${g.type} ${g.colour}`} searchPlaceholder="Garment ID, order or type" filters={[{ key: 'st', label: 'Stage', options: ['Inspection', 'Awaiting Approval', 'Held', ...PRODUCTION_STAGES], match: (g, v) => g.stage === v }, { key: 'sv', label: 'Service', options: SERVICE_OPTIONS, match: (g, v) => g.service === v }]} exportAs={{ name: 'Garments', module: 'Garments' }} onRowClick={(g) => navigate(`/production/garments/${g.id}`)} columns={[{ key: 'c', header: 'Garment ID', cell: (g) => (g.code ? <TagId>{g.code}</TagId> : <span className="text-ink-mute">No QR yet</span>), sort: (g) => g.code ?? '', mobile: 'title' }, { key: 'o', header: 'Order', cell: (g) => <OrderLink id={g.orderId} /> }, { key: 't', header: 'Garment', cell: (g) => `${g.type}${g.colour ? `, ${g.colour.toLowerCase()}` : ''}`, sort: (g) => g.type }, { key: 's', header: 'Service', cell: (g) => g.service }, { key: 'b', header: 'Batch', cell: (g) => batch(g.batchId)?.code ?? '—', mobile: 'hide' }, { key: 'st', header: 'Stage', cell: (g) => <StatusBadge status={g.stage} />, mobile: 'status' }, { key: 'q', header: 'QC', cell: (g) => (g.qcStatus === 'Pending' ? '—' : <StatusBadge status={g.qcStatus} />) }, { key: 'at', header: 'In stage', cell: (g) => ago(g.stageSince).replace(' ago', ''), sort: (g) => g.stageSince }]} />
+      <DataTable rows={rows} tabs={[{ value: 'floor', label: 'On the floor', match: (g) => isFloorStage(g.stage) || g.stage === 'QC' || g.stage === 'Folding / Packing' }, { value: 'pre', label: 'Before approval', match: (g) => ['Inspection', 'Awaiting Approval'].includes(g.stage) }, { value: 'held', label: 'Held', match: (g) => g.stage === 'Held' }, { value: 'all', label: 'All', match: () => true }]} searchText={(g) => `${g.code ?? ''} ${orders(g.orderId)?.code} ${g.type} ${g.colour}`} searchPlaceholder="Garment ID, order or type" filters={[{ key: 'st', label: 'Stage', options: ['Inspection', 'Awaiting Approval', 'Held', ...stages.map((s) => s.name)], match: (g, v) => g.stage === v }, { key: 'sv', label: 'Service', options: SERVICE_OPTIONS, match: (g, v) => g.service === v }]} exportAs={{ name: 'Garments', module: 'Garments' }} onRowClick={(g) => navigate(`/production/garments/${g.id}`)} columns={[{ key: 'c', header: 'Garment ID', cell: (g) => (g.code ? <TagId>{g.code}</TagId> : <span className="text-ink-mute">No QR yet</span>), sort: (g) => g.code ?? '', mobile: 'title' }, { key: 'o', header: 'Order', cell: (g) => <OrderLink id={g.orderId} /> }, { key: 't', header: 'Garment', cell: (g) => `${g.type}${g.colour ? `, ${g.colour.toLowerCase()}` : ''}`, sort: (g) => g.type }, { key: 's', header: 'Service', cell: (g) => g.service }, { key: 'b', header: 'Batch', cell: (g) => batch(g.batchId)?.code ?? '—', mobile: 'hide' }, { key: 'st', header: 'Stage', cell: (g) => <StatusBadge status={g.stage} />, mobile: 'status' }, { key: 'q', header: 'QC', cell: (g) => (g.qcStatus === 'Pending' ? '—' : <StatusBadge status={g.qcStatus} />) }, { key: 'at', header: 'In stage', cell: (g) => ago(g.stageSince).replace(' ago', ''), sort: (g) => g.stageSince }]} />
     </Page>
   )
 }
@@ -161,11 +161,11 @@ function Label({ code }: { code: string }) {
   return <div className="flex w-fit flex-col items-center gap-2 rounded-xl border-2 border-ink bg-white p-3"><span className="size-3 rounded-full border-2 border-ink" aria-hidden /><QRCodeSVG value={code} size={148} level="M" title={`QR for ${code}`} /><span className="font-mono text-sm">{code}</span><span className="text-[10px] font-semibold tracking-wide">WASHINTON</span></div>
 }
 export function GarmentDetails() {
-  const { id } = useParams(), g = useRecord('garments', id), order = useRecord('orders', g?.orderId), batches = useCollection('batches').filter((b) => b.garmentIds.includes(id!)), place = usePlaceName(), can = useCan(), { attempt } = useFeedback()
+  const { id } = useParams(), stages = useStages(), g = useRecord('garments', id), order = useRecord('orders', g?.orderId), batches = useCollection('batches').filter((b) => b.garmentIds.includes(id!)), place = usePlaceName(), can = useCan(), { attempt } = useFeedback()
   if (!g || !order) return <NotFound />
   return (
     <Page title={g.code ?? `${g.type}, no QR yet`} description={<span className="flex flex-wrap items-center gap-2"><StatusBadge status={g.stage} />From order <OrderLink id={g.orderId} /></span>} actions={g.code && can('Garments', 'edit') && <Button icon={Printer} onClick={() => attempt(() => reprintQr(g), 'Reprint recorded. The Garment ID stays the same.')}>Reprint label</Button>}>
-      {g.code ? <Card><Stepper steps={[...PRODUCTION_STAGES]} current={g.stage} done={g.stage === 'Ready'} /></Card> : <Notice tone="warning">{g.stage === 'Held' ? `Held: ${g.condition}` : 'A Garment ID and QR label are issued only after Hub inspection and customer approval.'}</Notice>}
+      {g.code ? <Card><Stepper steps={stages.filter((s) => !s.custom || s.name === g.stage).map((s) => s.name)} current={g.stage} done={g.stage === 'Ready'} /></Card> : <Notice tone="warning">{g.stage === 'Held' ? `Held: ${g.condition}` : 'A Garment ID and QR label are issued only after Hub inspection and customer approval.'}</Notice>}
       <div className="grid items-start gap-5 xl:grid-cols-3">
         <div className="space-y-5 xl:col-span-2">
           <Card title="Garment"><DescriptionList columns={3} items={[['Type', g.type], ['Colour', g.colour], ['Weight', kg(g.weightKg)], ['Service', g.service], ['Condition', g.condition], ['Care restriction', g.careRestriction || 'None recorded'], ['Condition photos', String(g.photoCount)], ['Customer', <CustomerName key="c" id={order.customerId} />], ['Hub', place(g.hubId)]]} /></Card>

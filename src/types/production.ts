@@ -1,6 +1,17 @@
 export const PRODUCTION_STAGES = ['Sorting', 'Washing', 'Drying', 'Finishing / Ironing', 'QC', 'Folding / Packing', 'Ready'] as const
 export type ProductionStage = (typeof PRODUCTION_STAGES)[number]
-export type GarmentStage = 'Inspection' | 'Awaiting Approval' | 'Held' | ProductionStage
+/** The name of a custom section is also a valid garment stage. */
+export type GarmentStage = 'Inspection' | 'Awaiting Approval' | 'Held' | ProductionStage | (string & {})
+export const SECTION_PLACES = ['Sorting', 'Drying', 'Finishing / Ironing'] as const
+/** An extra section on the stage board, such as starching. It is optional: garments enter only when staff add them. */
+export interface CustomStage {
+  id: string
+  name: string
+  /** The standard stage it follows. Garments come from there and then continue with that stage's next step. */
+  after: (typeof SECTION_PLACES)[number]
+  /** null = every Hub */
+  hubId: string | null
+}
 
 export interface Garment {
   id: string

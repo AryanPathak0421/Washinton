@@ -5,10 +5,10 @@ import { DataTable } from '@/components/data/DataTable'
 import { useFeedback } from '@/components/ui/overlay'
 import { Button, Card, Input, Notice, Switch } from '@/components/ui/primitives'
 import { StatusBadge } from '@/components/ui/status'
-import { useCan, useCollection, usePlaceName } from '@/hooks/useData'
+import { useCan, useCollection, useHolidayCovers, useLookup, useScope, useWorkingHours } from '@/hooks/useData'
 import { Page } from '@/layouts/Page'
-import { removeHoliday, saveCompany, saveHoliday, saveWorkingDay } from '@/services/administration.service'
-import type { CompanySettings, Holiday, WorkingDay } from '@/types'
+import { clearWorkingHours, removeHoliday, saveCompany, saveHoliday, saveWorkingHours } from '@/services/administration.service'
+import type { CompanySettings, Holiday, Location, WorkingDay } from '@/types'
 import { date, isoDay } from '@/utils/format'
 
 const blankToNull = (v: number | string) => (v === '' || Number.isNaN(v) ? null : Number(v))
@@ -37,45 +37,81 @@ export function CompanySettingsPage() {
   )
 }
 
+const COMPANY = 'company'
+/** Open locations of a city, Hub first. */
+const cityLocations = (list: Location[], cityId: string) => list.filter((l) => l.cityId === cityId && l.status !== 'Closed').sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name))
 export function WorkingHours() {
-  const days = useCollection('workingDays'), can = useCan(), { attempt } = useFeedback()
-  const [draft, setDraft] = useState<WorkingDay[]>(days)
-  const dirty = JSON.stringify(draft) !== JSON.stringify(days)
-  const set = (id: string, patch: Partial<WorkingDay>) => setDraft(draft.map((d) => (d.id === id ? { ...d, ...patch } : d)))
+  const { cityId, locationId } = useScope()
+  // The top bar decides where the screen opens. Changing it there opens that place.
+  return <HoursEditor key={`${cityId}/${locationId}`} start={locationId !== 'all' ? locationId : cityId !== 'all' ? cityId : COMPANY} />
+}
+function HoursEditor({ start }: { start: string }) {
+  const { cityId } = useScope(), cities = useCollection('cities').filter((c) => c.status !== 'Closed' && (cityId === 'all' || c.id === cityId)), locations = useCollection('locations'), own = useLookup('placeHours')
+  const hoursOf = useWorkingHours(), can = useCan(), { attempt, confirm } = useFeedback()
+  const [place, setPlace] = useState(start), [draft, setDraft] = useState<WorkingDay[] | null>(null)
+  const location = locations.find((l) => l.id === place), city = cities.find((c) => c.id === (location?.cityId ?? place))
+  const isCompany = place === COMPANY, hasOwn = !!own(place), name = isCompany ? 'All cities' : (location?.name ?? city?.name ?? '')
+  const parent = location && own(location.cityId) ? city!.name : 'company'
+  const saved = hoursOf(isCompany ? null : place), days = draft ?? saved, dirty = JSON.stringify(days) !== JSON.stringify(saved)
+  const set = (id: string, patch: Partial<WorkingDay>) => setDraft(days.map((d) => (d.id === id ? { ...d, ...patch } : d)))
   const editable = can('Company settings', 'edit')
+  const open = async (id: string) => {
+    if (id === place) return
+    if (dirty && !(await confirm({ title: `Discard changes to ${name}?`, body: 'The new hours are not saved yet.', confirmLabel: 'Discard changes', danger: true })).ok) return
+    setDraft(null); setPlace(id)
+  }
+  const reset = async () => {
+    const { ok } = await confirm({ title: `Use ${parent} hours for ${name}?`, body: `The separate hours for ${name} are removed.`, confirmLabel: `Use ${parent} hours` })
+    if (ok && attempt(() => clearWorkingHours(place), `${name} now follows ${parent} hours.`)) setDraft(null)
+  }
+  const row = (id: string, label: string, note: string, nested = false) => (
+    <li key={id}><button type="button" aria-current={id === place || undefined} onClick={() => open(id)} className={`flex min-h-10 w-full flex-wrap items-center justify-between gap-x-3 rounded-lg px-3 py-1.5 text-left hover:bg-brand-50 ${nested ? 'pl-7' : 'font-medium'} ${id === place ? 'bg-brand-100 text-brand-800' : ''}`}><span>{label}</span><span className={`shrink-0 text-xs font-normal ${own(id) ? 'text-brand-800' : 'text-ink-mute'}`}>{note}</span></button></li>
+  )
   return (
     <Page>
-      <div className="grid gap-5 lg:grid-cols-3">
-        <Card className="lg:col-span-2" title="Weekly schedule" description="Sample hours. Confirm before launch.">
-          <ul className="divide-y">{draft.map((d) => (
-            <li key={d.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
-              <span className="w-28 font-medium">{d.day}</span><Switch label={`${d.day} open`} checked={!d.closed} disabled={!editable} onChange={(on) => set(d.id, { closed: !on })} />
-              {d.closed ? <span className="text-ink-mute">Closed</span> : <span className="flex items-center gap-2 max-sm:w-full"><Input type="time" aria-label={`${d.day} opens`} value={d.open} disabled={!editable} onChange={(e) => set(d.id, { open: e.target.value })} className="sm:!w-32" /><span className="text-ink-mute">to</span><Input type="time" aria-label={`${d.day} closes`} value={d.close} disabled={!editable} onChange={(e) => set(d.id, { close: e.target.value })} className="sm:!w-32" /></span>}
-            </li>
-          ))}</ul>
-          {editable && <div className="flex justify-end gap-2 border-t pt-4"><Button disabled={!dirty} onClick={() => setDraft(days)}>Discard</Button><Button variant="primary" disabled={!dirty} onClick={() => attempt(() => draft.forEach(saveWorkingDay), 'Working hours saved.')}>Save hours</Button></div>}
+      <div className="grid items-start gap-5 lg:grid-cols-3">
+        <Card title="City, Hub or Spoke" description="Choose whose hours to see or change">
+          <ul className="-mx-2 space-y-0.5">
+            {row(COMPANY, 'All cities', 'Company hours')}
+            {cities.map((c) => [row(c.id, c.name, own(c.id) ? 'Own hours' : 'Same as company'), ...cityLocations(locations, c.id).map((l) => row(l.id, l.name, own(l.id) ? 'Own hours' : own(c.id) ? 'Same as city' : 'Same as company', true))])}
+          </ul>
         </Card>
-        <Notice className="h-fit">These hours apply to every city, Hub and Spoke. Pickup and delivery scheduling follows them. For a one-off change at a single location, record an emergency closure under Holidays.</Notice>
+        <div className="min-w-0 space-y-5 lg:col-span-2">
+          <Card title={isCompany ? 'Company hours' : `${name} hours`} description={isCompany ? 'Sample hours. Confirm before launch.' : hasOwn ? 'Own hours' : `Same as ${parent} hours. Save a change to give ${name} its own hours.`} actions={editable && hasOwn && <Button size="sm" onClick={reset}>Use {parent} hours</Button>}>
+            <ul className="divide-y">{days.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+                <span className="w-28 font-medium">{d.day}</span><Switch label={`${d.day} open`} checked={!d.closed} disabled={!editable} onChange={(on) => set(d.id, { closed: !on })} />
+                {d.closed ? <span className="text-ink-mute">Closed</span> : <span className="flex items-center gap-2 max-sm:w-full"><Input type="time" aria-label={`${d.day} opens`} value={d.open} disabled={!editable} onChange={(e) => set(d.id, { open: e.target.value })} className="sm:!w-32" /><span className="text-ink-mute">to</span><Input type="time" aria-label={`${d.day} closes`} value={d.close} disabled={!editable} onChange={(e) => set(d.id, { close: e.target.value })} className="sm:!w-32" /></span>}
+              </li>
+            ))}</ul>
+            {editable && <div className="flex justify-end gap-2 border-t pt-4"><Button disabled={!dirty} onClick={() => setDraft(null)}>Discard</Button><Button variant="primary" disabled={!dirty} onClick={() => attempt(() => saveWorkingHours(isCompany ? null : place, days), `${isCompany ? 'Company' : name} hours saved.`)}>Save hours</Button></div>}
+          </Card>
+          <Notice>A Hub or Spoke uses its own hours if it has them, then its city’s, then the company’s. Pickup and delivery times are checked against the Hub’s hours. For a single day, add a holiday or closure under Holidays.</Notice>
+        </div>
       </div>
     </Page>
   )
 }
 
 export function Holidays() {
-  const holidays = useCollection('holidays'), locations = useCollection('locations'), place = usePlaceName(), can = useCan(), { confirm, attempt } = useFeedback()
+  const holidays = useCollection('holidays'), cities = useCollection('cities'), locations = useCollection('locations'), covers = useHolidayCovers(), { cityId, locationId } = useScope(), can = useCan(), { confirm, attempt } = useFeedback()
   const [dialog, setDialog] = useState<Holiday | 'new' | null>(null)
   const today = isoDay(new Date())
+  const cityOf = (h: Holiday) => locations.find((l) => l.id === h.placeId)?.cityId ?? h.placeId
+  const rows = holidays.filter((h) => (locationId !== 'all' ? covers(h, locationId) : cityId === 'all' || !h.placeId || cityOf(h) === cityId)).sort((a, b) => a.date.localeCompare(b.date))
+  const appliesTo = (h: Holiday) => { const c = cities.find((x) => x.id === h.placeId); return !h.placeId ? 'Every location' : c ? `All of ${c.name}` : (locations.find((l) => l.id === h.placeId)?.name ?? '—') }
+  const places = [{ value: 'all', label: 'Every location' }, ...cities.filter((c) => c.status !== 'Closed').flatMap((c) => [{ value: c.id, label: `All of ${c.name}` }, ...cityLocations(locations, c.id).map((l) => ({ value: l.id, label: l.name }))])]
   const editable = can('Company settings', 'edit')
   const fields: FieldDef[] = [
-    { name: 'name', label: 'Name', required: true, wide: true }, { name: 'date', label: 'Date', type: 'date', required: true }, { name: 'kind', label: 'Type', type: 'select', options: ['Company holiday', 'Emergency closure'], required: true },
-    { name: 'locationId', label: 'Location', type: 'select', required: true, show: (v) => v.kind === 'Emergency closure', options: locations.map((l) => ({ value: l.id, label: l.name })), wide: true }, { name: 'reason', label: 'Reason', type: 'textarea', required: true, show: (v) => v.kind === 'Emergency closure', help: 'Saved in the audit log.' },
+    { name: 'name', label: 'Name', required: true, wide: true }, { name: 'date', label: 'Date', type: 'date', required: true }, { name: 'kind', label: 'Type', type: 'select', options: ['Holiday', 'Emergency closure'], required: true },
+    { name: 'placeId', label: 'Applies to', type: 'select', required: true, options: places, wide: true, help: (v) => (v.kind === 'Emergency closure' && v.placeId === 'all' ? 'Choose the city, Hub or Spoke that is closed.' : cities.some((c) => c.id === v.placeId) ? 'Covers the Hub and every Spoke in this city.' : undefined) }, { name: 'reason', label: 'Reason', type: 'textarea', required: true, show: (v) => v.kind === 'Emergency closure', help: 'Saved in the audit log.' },
   ]
   return (
     <Page actions={editable && <Button variant="primary" icon={Plus} onClick={() => setDialog('new')}>Add holiday or closure</Button>}>
-      <DataTable rows={[...holidays].sort((a, b) => a.date.localeCompare(b.date))} tabs={[{ value: 'up', label: 'Upcoming', match: (h) => h.date >= today }, { value: 'past', label: 'Past', match: (h) => h.date < today }]} searchText={(h) => `${h.name} ${h.reason}`} filters={[{ key: 'kind', label: 'Type', options: ['Company holiday', 'Emergency closure'], match: (h, v) => h.kind === v }]}
-        columns={[{ key: 'name', header: 'Name', cell: (h) => <span className="font-medium">{h.name}</span>, mobile: 'title' }, { key: 'date', header: 'Date', cell: (h) => date(h.date), sort: (h) => h.date }, { key: 'kind', header: 'Type', cell: (h) => <StatusBadge status={h.kind} tone={h.kind === 'Company holiday' ? 'blue' : 'amber'} />, mobile: 'status' }, { key: 'loc', header: 'Applies to', cell: (h) => (h.locationId ? place(h.locationId) : 'Every location') }, { key: 'reason', header: 'Reason', cell: (h) => h.reason || '—' }]}
-        actions={editable ? (h) => [{ label: 'Edit', onClick: () => setDialog(h) }, { label: 'Remove', danger: true, onClick: async () => { const { ok } = await confirm({ title: `Remove ${h.name}?`, body: 'Scheduling will treat this date as a normal working day.', confirmLabel: 'Remove', danger: true }); if (ok) attempt(() => removeHoliday(h), `${h.name} removed.`) } }] : undefined} />
-      {dialog && <FormDialog as="modal" title={dialog === 'new' ? 'Add holiday or closure' : `Edit ${dialog.name}`} fields={fields} defaults={dialog === 'new' ? { kind: 'Company holiday' } : dialog} submitLabel="Save" success="Calendar updated." onClose={() => setDialog(null)} onSubmit={(v) => saveHoliday({ name: v.name, date: v.date, kind: v.kind, locationId: v.kind === 'Emergency closure' ? v.locationId : null, reason: v.kind === 'Emergency closure' ? v.reason : '' }, dialog === 'new' ? undefined : dialog.id)} />}
+      <DataTable rows={rows} tabs={[{ value: 'up', label: 'Upcoming', match: (h) => h.date >= today }, { value: 'past', label: 'Past', match: (h) => h.date < today }]} searchText={(h) => `${h.name} ${h.reason} ${appliesTo(h)}`} filters={[{ key: 'kind', label: 'Type', options: ['Holiday', 'Emergency closure'], match: (h, v) => h.kind === v }]}
+        columns={[{ key: 'name', header: 'Name', cell: (h) => <span className="font-medium">{h.name}</span>, mobile: 'title' }, { key: 'date', header: 'Date', cell: (h) => date(h.date), sort: (h) => h.date }, { key: 'kind', header: 'Type', cell: (h) => <StatusBadge status={h.kind} tone={h.kind === 'Holiday' ? 'blue' : 'amber'} />, mobile: 'status' }, { key: 'loc', header: 'Applies to', cell: appliesTo, sort: appliesTo }, { key: 'reason', header: 'Reason', cell: (h) => h.reason || '—' }]}
+        actions={editable ? (h) => [{ label: 'Edit', onClick: () => setDialog(h) }, { label: 'Remove', danger: true, onClick: async () => { const { ok } = await confirm({ title: `Remove ${h.name}?`, body: `${appliesTo(h)}. Scheduling will treat this date as a normal working day.`, confirmLabel: 'Remove', danger: true }); if (ok) attempt(() => removeHoliday(h), `${h.name} removed.`) } }] : undefined} />
+      {dialog && <FormDialog as="modal" title={dialog === 'new' ? 'Add holiday or closure' : `Edit ${dialog.name}`} fields={fields} defaults={dialog === 'new' ? { kind: 'Holiday', placeId: locationId !== 'all' ? locationId : cityId } : { ...dialog, placeId: dialog.placeId ?? 'all' }} submitLabel="Save" success="Calendar updated." onClose={() => setDialog(null)} onSubmit={(v) => saveHoliday({ name: v.name, date: v.date, kind: v.kind, placeId: v.placeId === 'all' ? null : v.placeId, reason: v.kind === 'Emergency closure' ? v.reason : '' }, dialog === 'new' ? undefined : dialog.id)} />}
     </Page>
   )
 }

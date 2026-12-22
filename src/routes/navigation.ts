@@ -70,8 +70,8 @@ export const MILESTONES: NavMilestone[] = [
       ]),
       section('Company', companyPages, 'Company settings', [
         ['/company', 'Company settings', 'CompanySettingsPage', 'Business identity, document numbering and approval limits.'],
-        ['/working-hours', 'Working hours', 'WorkingHours', 'One schedule shared by every city, Hub and Spoke.'],
-        ['/holidays', 'Holidays', 'Holidays', 'The common holiday calendar and authorised emergency closures.'],
+        ['/working-hours', 'Working hours', 'WorkingHours', 'Company hours, with separate hours for any city, Hub or Spoke.'],
+        ['/holidays', 'Holidays', 'Holidays', 'Holidays and emergency closures for the company, a city, a Hub or a Spoke.'],
       ]),
     ],
   },

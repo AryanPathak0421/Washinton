@@ -80,14 +80,16 @@ export interface RolePolicy {
 }
 
 export interface WorkingDay { id: string; day: string; closed: boolean; open: string; close: string }
+/** Own hours of one city, Hub or Spoke. `id` is that city's or location's id. No record means the hours are inherited. */
+export interface PlaceHours { id: string; days: WorkingDay[] }
 
 export interface Holiday {
   id: string
   name: string
   date: string
-  kind: 'Company holiday' | 'Emergency closure'
-  /** null = applies to every location */
-  locationId: string | null
+  kind: 'Holiday' | 'Emergency closure'
+  /** A city (covers its Hub and every Spoke), one Hub or Spoke, or null for every location. */
+  placeId: string | null
   reason: string
 }
 
