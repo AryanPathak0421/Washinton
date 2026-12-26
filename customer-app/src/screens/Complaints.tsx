@@ -41,7 +41,7 @@ export function ComplaintScreen() {
   return (
     <Page title={c.category} back="/complaints">
       <div className="flex items-center justify-between gap-3"><p className="text-sm text-ink-mute">{c.code}{c.orderCode && ` · ${c.orderCode}`}</p><State of={c} /></div>
-      <ol className="space-y-3">{c.messages.map((m, i) => <li key={i} className={clsx('max-w-[85%] rounded-2xl px-4 py-3', m.fromCustomer ? 'ml-auto bg-brand-600 text-white' : 'bg-white ring-1 ring-line')}><p className="break-words whitespace-pre-wrap">{m.text}</p><p className={clsx('mt-1 text-xs', m.fromCustomer ? 'text-brand-100' : 'text-ink-mute')}>{m.fromCustomer ? 'You' : m.by}, {dayTime(m.at)}</p></li>)}</ol>
+      <ol className="space-y-3">{c.messages.map((m, i) => <li key={i} className={clsx('max-w-[85%] rounded-2xl px-4 py-3', !m.fromCustomer && 'rounded-bl-md', m.fromCustomer ? 'ml-auto rounded-br-md bg-brand-600 text-white' : 'bg-white shadow-card')}><p className="break-words whitespace-pre-wrap">{m.text}</p><p className={clsx('mt-1 text-xs', m.fromCustomer ? 'text-brand-100' : 'text-ink-mute')}>{m.fromCustomer ? 'You' : m.by} · {dayTime(m.at)}</p></li>)}</ol>
       {c.status === 'Resolved' && <Notice tone="green">We closed this complaint. If something is still wrong, write again and it opens.</Notice>}
       <TextArea label="Write to us" maxLength={2000} value={text} onValue={setText} />
       <Button className="w-full" busy={busy} disabled={!text.trim()} onClick={async () => { if (await attempt(() => save('POST', `${path}/messages`, { text: text.trim() }), 'Sent.')) setText('') }}>Send</Button>

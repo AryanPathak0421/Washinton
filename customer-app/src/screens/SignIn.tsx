@@ -12,12 +12,12 @@ const mobileError = (d: string) => (d && !/^[6-9]/.test(d) ? 'A mobile number st
 type Answer = { status: 'signed-in'; token: string } | { status: 'new'; signup: string }
 /** The paper tag that every order in the app looks like, hanging on its string. */
 const TagArt = () => (
-  <svg viewBox="0 0 320 300" className="absolute inset-x-0 bottom-0 mx-auto h-full max-h-80 w-full" preserveAspectRatio="xMidYMax meet" aria-hidden>
-    <path d="M160-40V58" stroke="#8db7e5" strokeWidth="2.5" /><g transform="rotate(-5 160 58)">
+  <svg viewBox="0 0 320 300" className="absolute inset-x-0 bottom-0 mx-auto h-full max-h-72 w-full overflow-visible" preserveAspectRatio="xMidYMax meet" aria-hidden>
+    <path d="M160-900V58" stroke="#8db7e5" strokeWidth="2.5" /><g transform="rotate(-5 160 58)">
       <path d="M124 40h72l34 34v182a14 14 0 0 1-14 14H104a14 14 0 0 1-14-14V74z" fill="#fff" /><circle cx="160" cy="64" r="9" fill="#12305a" /><circle cx="160" cy="64" r="13.5" fill="none" stroke="#bcd5f1" strokeWidth="2.5" />
       <path d="M124.500 112 138 146l15-28.500L168 146l13.500-34" transform="translate(7 0)" fill="none" stroke="#1f5fae" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" /><circle cx="160" cy="101" r="5.500" fill="#5591d3" />
       <path d="M92 176h136" stroke="#c6d0dc" strokeWidth="2.5" strokeDasharray="7 6" />
-      {[196, 219, 242].map((y, i) => <g key={y}><circle cx="112" cy={y} r="7" fill={i < 2 ? '#1f5fae' : '#dce9f8'} />{i < 2 && <path d={`M108.500 ${y}l2.500 2.500 4.500-5`} fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />}<rect x="128" y={y - 4} width={[72, 54, 82][i]} height="8" rx="4" fill={i < 2 ? '#bcd5f1' : '#e0e6ee'} /></g>)}
+      {[196, 219, 242].map((y, i) => <g key={y}><circle cx="112" cy={y} r="7" fill={i < 2 ? '#2cc48a' : '#dce9f8'} />{i < 2 && <path d={`M108.500 ${y}l2.500 2.500 4.500-5`} fill="none" stroke="#0c203e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />}<rect x="128" y={y - 4} width={[72, 54, 82][i]} height="8" rx="4" fill={i < 2 ? '#bcd5f1' : '#e0e6ee'} /></g>)}
     </g>
   </svg>
 )
@@ -40,8 +40,8 @@ export function SignIn() {
   return (
     <div className="flex min-h-dvh flex-col bg-brand-900 text-white">
       <div className="safe-top flex flex-1 flex-col px-6 pb-7">
-        <div className="relative min-h-6 flex-1 overflow-hidden">{step === 'mobile' && <TagArt />}</div>
-        <p className="mt-5 max-w-72 text-[28px] leading-tight font-bold tracking-tight">{step === 'profile' ? 'Welcome to Washinton' : 'Fresh laundry, picked up from your door.'}</p>
+        <div className="relative min-h-6 flex-1 overflow-hidden">{step !== 'profile' && <TagArt />}</div>
+        <p className="mt-5 text-[30px] leading-[1.15] font-bold tracking-tight text-balance">{step === 'profile' ? 'Welcome to Washinton' : 'Fresh laundry, picked up from your door.'}</p>
       </div>
       <main className="safe-bottom rounded-t-3xl bg-canvas text-ink"><div className="px-6 pt-7 pb-8">
         {step === 'mobile' && <form noValidate onSubmit={submit(() => { setChecked(true); if (!wrong) void send() })} className="space-y-5">

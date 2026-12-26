@@ -1,7 +1,7 @@
-import { Bell, CircleHelp, CreditCard, LogOut, Mail, MapPin, MessageSquareText, Phone, Share, Smartphone, SquarePlus, UserRound, Wallet } from 'lucide-react'
+import { Bell, CircleHelp, CreditCard, LogOut, Mail, MapPin, MessageSquareText, MessagesSquare, Phone, Share, Smartphone, SquarePlus, UserRound, Wallet } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Button, Card, Empty, Fact, Input, Loading, Notice, Page, Row, Rows, Sheet, Tick, useFeedback } from '@/components/ui'
+import { Button, Card, Empty, Fact, Hero, Input, Loading, Notice, Page, Row, Rows, Sheet, Tick, useFeedback } from '@/components/ui'
 import { save, signOut, useApi } from '@/lib/api'
 import { dayTime, inr, plural, tel } from '@/lib/format'
 import { useInstall } from '@/lib/install'
@@ -11,8 +11,8 @@ export function Account() {
   const { data: me, error, reload } = useApi<Me>('/customer/me'), { way } = useInstall(), [leave, setLeave] = useState(false), { attempt, busy } = useFeedback(), navigate = useNavigate()
   if (!me) return <Page title="Account"><Loading error={error} retry={reload} /></Page>
   return (
-    <Page title="Account">
-      <div className="flex items-center gap-4 rounded-2xl bg-brand-900 p-5 text-white"><span aria-hidden className="grid size-14 shrink-0 place-items-center rounded-full bg-white/10 text-xl font-bold">{me.name[0]?.toUpperCase()}</span><div className="min-w-0"><p className="truncate text-lg font-bold">{me.name}</p><p className="tnum text-brand-200">{me.mobile}</p><p className="tnum text-sm text-brand-200">Customer {me.code}</p></div></div>
+    <Page title="Account" hero={
+      <div className="flex items-center gap-4"><span aria-hidden className="grid size-16 shrink-0 place-items-center rounded-full bg-mint-400 text-2xl font-bold text-brand-950">{me.name[0]?.toUpperCase()}</span><div className="min-w-0"><p className="truncate text-xl font-bold">{me.name}</p><p className="tnum text-brand-200">{me.mobile}</p><p className="tnum text-sm text-brand-200">Customer {me.code}</p></div></div>}>
       <Rows>
         <Row icon={UserRound} title="My details" note={me.email || 'Name, email, WhatsApp updates'} to="/account/profile" />
         <Row icon={MapPin} title="My addresses" note={me.addresses.length ? me.addresses.map((a) => a.label).join(', ') : 'None yet'} to="/account/addresses" />
@@ -47,8 +47,7 @@ const TXN = { 'Top-up': 'Added', Redeemed: 'Used for a bill', Refund: 'Refund' }
 export function Prepaid() {
   const { data: me } = useApi<Me>('/customer/me'), { data, error, reload } = useApi<List<PrepaidTxn>>('/customer/prepaid?limit=100')
   return (
-    <Page title="Prepaid balance" back="/account">
-      <div className="rounded-2xl bg-brand-900 p-5 text-white"><p className="text-brand-200">Balance</p><p className="tnum text-3xl font-bold">{me ? inr(me.prepaidBalance) : '—'}</p><p className="mt-2 text-sm text-brand-100">Add money at the store. Ask our team to use it for a bill.</p></div>
+    <Page title="Prepaid balance" back="/account" hero={<Hero label="Balance" value={me ? inr(me.prepaidBalance) : '—'}><p className="mt-2 text-sm text-brand-100">Add money at the store. Ask our team to use it for a bill.</p></Hero>}>
       {!data ? <Loading error={error} retry={reload} /> : !data.rows.length ? <Empty icon={Wallet} title="No movements yet" /> : <Rows>{data.rows.map((t) => <Row key={t.id} title={TXN[t.type]} note={dayTime(t.at)} end={<span className="text-right"><span className={`tnum block font-bold ${t.type === 'Redeemed' ? '' : 'text-emerald-700'}`}>{t.type === 'Redeemed' ? '−' : '+'}{inr(Math.abs(t.amount))}</span><span className="tnum text-sm text-ink-mute">{inr(t.balanceAfter)}</span></span>} />)}</Rows>}
     </Page>
   )
@@ -60,8 +59,7 @@ export function Credit() {
   if (!c.creditLimit && !c.used) return <Page title="Credit" back="/account"><Empty icon={CreditCard} title="No credit limit yet">Our team sets it with you. Call us to ask for one.</Empty></Page>
   const left = c.creditLimit - c.used, part = c.creditLimit > 0 ? Math.min(100, (c.used / c.creditLimit) * 100) : c.used > 0 ? 100 : 0
   return (
-    <Page title="Credit" back="/account">
-      <div className="rounded-2xl bg-brand-900 p-5 text-white"><p className="text-brand-200">{left < 0 ? 'Over the limit by' : 'Available'}</p><p className="tnum text-3xl font-bold">{inr(Math.abs(left))}</p><div className="mt-4 h-2 overflow-hidden rounded-full bg-white/20" aria-hidden><div className={left < 0 ? 'h-full bg-amber-400' : 'h-full bg-brand-300'} style={{ width: `${part}%` }} /></div><p className="tnum mt-2 text-sm text-brand-100">{inr(c.used)} due of {inr(c.creditLimit)}</p></div>
+    <Page title="Credit" back="/account" hero={<Hero label={left < 0 ? 'Over the limit by' : 'Available'} value={inr(Math.abs(left))}><div className="mt-4 h-2 overflow-hidden rounded-full bg-white/20" aria-hidden><div className={left < 0 ? 'h-full bg-amber-400' : 'h-full bg-mint-400'} style={{ width: `${part}%` }} /></div><p className="tnum mt-2 text-sm text-brand-100">{inr(c.used)} due of {inr(c.creditLimit)}</p></Hero>}>
       {c.overdue > 0 && <Notice tone="amber" action={<Button to="/bills" className="min-h-10 px-4 text-sm">See the bills</Button>}>{inr(c.overdue)} is past its due date.</Notice>}
       <Card><dl className="space-y-3"><Fact label="Credit limit">{inr(c.creditLimit)}</Fact><Fact label="Not billed yet">{inr(c.unbilled)}</Fact><Fact label="Billed">{c.billingCycle}</Fact><Fact label="Pay within">{plural(c.paymentTermsDays, 'day')}</Fact></dl></Card>
     </Page>
@@ -89,8 +87,9 @@ export function Help() {
   return (
     <Page title="Help and complaints" back="/account">
       {!about ? <Loading error={error} retry={reload} rows={1} /> : s && <><div className="flex gap-3 *:flex-1">{s.phone && <Button icon={Phone} href={tel(s.phone)}>Call us</Button>}{s.email && <Button look="plain" icon={Mail} href={`mailto:${s.email}?subject=${encodeURIComponent(`Help for customer ${me?.code ?? ''}`)}`}>Email us</Button>}</div></>}
-      <Rows><Row icon={MessageSquareText} title="Send a complaint" note="Something is damaged, missing or late" to="/complaints/new" /><Row icon={MessageSquareText} title="My complaints" note="Our answers" to="/complaints" /></Rows>
-      <div className="divide-y overflow-hidden rounded-2xl bg-white ring-1 ring-line">{ANSWERS.map(([q, a]) => <details key={q} className="group px-4"><summary className="flex min-h-14 list-none items-center justify-between gap-3 py-3 font-semibold [&::-webkit-details-marker]:hidden">{q}<span aria-hidden className="text-xl text-ink-mute transition-transform group-open:rotate-45">+</span></summary><p className="pb-4 text-ink-soft">{a}</p></details>)}</div>
+      <Rows><Row icon={MessageSquareText} title="Send a complaint" note="Something is damaged, missing or late" to="/complaints/new" /><Row icon={MessagesSquare} title="My complaints" note="Our answers" to="/complaints" /></Rows>
+      <h2 className="pt-2 text-lg font-bold">Common questions</h2>
+      <div className="divide-y overflow-hidden rounded-2xl bg-white shadow-card">{ANSWERS.map(([q, a]) => <details key={q} className="group px-4"><summary className="flex min-h-14 list-none items-center justify-between gap-3 py-3 font-semibold [&::-webkit-details-marker]:hidden">{q}<span aria-hidden className="text-xl text-ink-mute transition-transform group-open:rotate-45">+</span></summary><p className="pb-4 text-ink-soft">{a}</p></details>)}</div>
     </Page>
   )
 }

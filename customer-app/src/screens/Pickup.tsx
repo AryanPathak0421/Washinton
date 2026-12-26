@@ -4,7 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { CancelSheet } from '@/components/CancelSheet'
 import { RiderLine } from '@/components/RiderLine'
 import { Slots, isOpen, useSlots } from '@/components/Slots'
-import { Badge, Button, Card, Loading, Notice, Page, Rows, Row, Sheet, Steps, Timeline, useFeedback } from '@/components/ui'
+import { Button, Card, Hero, Loading, Notice, Page, Rows, Row, Sheet, Steps, Timeline, useFeedback } from '@/components/ui'
 import { save, useApi } from '@/lib/api'
 import { when } from '@/lib/format'
 import type { Pickup } from '@/lib/types'
@@ -15,8 +15,7 @@ export function PickupScreen() {
   if (!p) return <Page title="Pickup" back="/orders"><Loading error={error} retry={reload} /></Page>
   const s = pickupState(p), over = p.status === 'Cancelled', again = () => { sessionStorage.setItem('washinton.booking', JSON.stringify({ services: p.services, addressId: p.address.id })); navigate('/book?step=1') }
   return (
-    <Page title={p.code} back="/orders" foot={['Requested', 'Assigned', 'Failed attempt'].includes(p.status) ? <><Button look="danger" onClick={() => setCancel(true)}>Cancel pickup</Button><Button onClick={() => setMove(true)}>Change time</Button></> : over ? <Button onClick={again}>Book again</Button> : undefined}>
-      <Card><Badge tone={s.tone}>{s.text}</Badge><p className="mt-2 text-xl font-bold">{when(p.scheduledAt)}</p><p className="text-ink-soft">{p.services.join(', ')}</p>{!over && p.status !== 'Failed attempt' && <div className="mt-5"><Steps names={PICKUP_STEPS} at={pickupStep(p)} /></div>}</Card>
+    <Page title={p.code} back="/orders" hero={<><Hero label={s.text} value={when(p.scheduledAt)}><p className="mt-1 text-brand-100">{p.services.join(', ')}</p>{p.status === 'Requested' && <p className="mt-0.5 text-sm text-brand-200">We tell you when a rider is assigned.</p>}</Hero>{!over && p.status !== 'Failed attempt' && <div className="-mx-2 mt-6"><Steps light names={PICKUP_STEPS} at={pickupStep(p)} /></div>}</>} foot={['Requested', 'Assigned', 'Failed attempt'].includes(p.status) ? <><Button look="danger" onClick={() => setCancel(true)}>Cancel pickup</Button><Button onClick={() => setMove(true)}>Change time</Button></> : over ? <Button onClick={again}>Book again</Button> : undefined}>
       {p.reason && <Notice tone={over ? 'blue' : 'amber'}>{over ? `Reason: ${p.reason}` : `${p.reason}. Choose another time, or wait for our call.`}</Notice>}
       {p.rider && <RiderLine rider={p.rider} text="is on the way to you" />}
       <Rows>

@@ -8,6 +8,9 @@ const SERVICES: Record<string, [LucideIcon, string]> = {
   'Steam Iron': [Wind, 'Only pressing'], 'Shoe Care': [Footprints, 'Cleaned by hand'], 'Home Linen': [BedDouble, 'Sheets, curtains, towels'],
 }
 export const serviceIcon = (s: string) => SERVICES[s]?.[0] ?? Shirt
+/** Each service keeps its own colour everywhere in the app. */
+const TINTS: Record<string, string> = { 'Wash & Fold': 'bg-sky-100 text-sky-800', 'Wash & Iron': 'bg-brand-100 text-brand-700', 'Dry Clean': 'bg-violet-100 text-violet-800', 'Steam Iron': 'bg-orange-100 text-orange-800', 'Shoe Care': 'bg-emerald-100 text-emerald-800', 'Home Linen': 'bg-rose-100 text-rose-800' }
+export const serviceTint = (s: string) => TINTS[s] ?? 'bg-brand-100 text-brand-700'
 export const serviceHint = (s: string) => SERVICES[s]?.[1] ?? ''
 
 export const atHome = (o: Order) => o.fulfilment === 'Home Delivery'
@@ -28,7 +31,7 @@ export function orderSteps(o: Order) {
   return { names: names.map(([, n]) => n), at: names.findIndex(([s]) => s === o.status) + (o.status === 'Awaiting Approval' && !o.needsApproval ? 1 : 0), stopped: o.status === 'Cancelled' || o.status === 'Returned Unprocessed' }
 }
 const PICKUP: Record<PickupStatus, [string, Tone]> = {
-  Requested: ['Booked, rider to be assigned', 'blue'], Assigned: ['Confirmed', 'blue'], 'On the way': ['Rider is on the way', 'green'], 'Picked up': ['Collected', 'green'],
+  Requested: ['Pickup booked', 'blue'], Assigned: ['Pickup confirmed', 'blue'], 'On the way': ['Rider is on the way', 'green'], 'Picked up': ['Collected', 'green'],
   'Handed over at Hub': ['Reached us', 'grey'], 'Failed attempt': ['We could not collect it', 'red'], Cancelled: ['Cancelled', 'red'],
 }
 export const pickupState = (p: Pickup) => ({ text: PICKUP[p.status][0], tone: PICKUP[p.status][1] })

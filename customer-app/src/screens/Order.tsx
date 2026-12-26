@@ -5,7 +5,7 @@ import { CancelSheet } from '@/components/CancelSheet'
 import { DestinationSheet } from '@/components/DestinationSheet'
 import { Photo } from '@/components/Photo'
 import { RiderLine } from '@/components/RiderLine'
-import { Badge, Button, Card, Fact, Loading, Notice, Page, Row, Rows, Sheet, Steps, Timeline, useFeedback } from '@/components/ui'
+import { Badge, Button, Card, Fact, Hero, Loading, Notice, Page, Row, Rows, Sheet, Steps, Timeline, useFeedback } from '@/components/ui'
 import { save, useApi } from '@/lib/api'
 import { date, dayIn, inr, plural, tel, when } from '@/lib/format'
 import type { Me, OrderDetails } from '@/lib/types'
@@ -22,10 +22,8 @@ export function OrderScreen() {
   const s = orderState(o), p = orderSteps(o), q = o.quotation, waiting = q?.status === 'Sent' && o.needsApproval, early = o.status === 'Received' || o.status === 'Awaiting Approval', place = o.deliveryAddress, shop = o.collectFrom
   const decide = async (approved: boolean, note = '') => { await save('POST', `/customer/quotations/${q!.id}/decide`, { approved, note }) }
   return (
-    <Page title={o.code} back="/orders" foot={waiting ? <><Button look="plain" onClick={() => setAsk('reject')}>Reject</Button><Button onClick={() => setAsk('approve')}>Approve {inr(q.total)}</Button></> : undefined}>
-      <Card><Badge tone={s.tone}>{s.text}</Badge><p className="mt-2 text-xl leading-snug font-bold">{o.services.join(', ')}</p><p className="text-ink-soft">{plural(o.garmentCount, 'item')} · given {dayIn(o.createdAt)}{!o.closedAt && o.dueAt && ` · expected ${dayIn(o.dueAt)}`}</p>{!p.stopped && <div className="mt-5"><Steps names={p.names} at={p.at} /></div>}</Card>
-
-      {o.deliveryOtp && <section className="rounded-2xl bg-brand-900 p-5 text-center text-white"><h2 className="font-semibold text-brand-100">Your delivery OTP</h2><p className="tnum my-1 text-4xl font-bold tracking-[0.2em]" aria-label={o.deliveryOtp.split('').join(' ')}>{o.deliveryOtp}</p><p className="mx-auto max-w-72 text-sm text-brand-100">Tell it to the rider only after your clothes are in your hands.</p></section>}
+    <Page title={o.code} back="/orders" hero={<><Hero value={s.text}><p className="mt-1 text-brand-100">{o.services.join(', ')} · {plural(o.garmentCount, 'item')}</p>{!o.closedAt && o.dueAt ? <p className="mt-0.5 text-brand-100">Expected <b className="text-white">{dayIn(o.dueAt)}</b></p> : <p className="mt-0.5 text-brand-200">Given {dayIn(o.createdAt)}</p>}</Hero>{!p.stopped && <div className="-mx-2 mt-6"><Steps light names={p.names} at={p.at} /></div>}</>} foot={waiting ? <><Button look="plain" onClick={() => setAsk('reject')}>Reject</Button><Button look="fresh" onClick={() => setAsk('approve')}>Approve {inr(q.total)}</Button></> : undefined}>
+      {o.deliveryOtp && <section className="rounded-2xl bg-mint-400 p-5 text-center text-brand-950"><h2 className="font-semibold">Your delivery OTP</h2><p className="tnum my-1 text-[44px] leading-tight font-bold tracking-[0.2em]" aria-label={o.deliveryOtp.split('').join(' ')}>{o.deliveryOtp}</p><p className="mx-auto max-w-72 text-sm">Tell it to the rider only after your clothes are in your hands.</p></section>}
       {o.delivery?.rider && <RiderLine rider={o.delivery.rider} text="is bringing your order" />}
       {o.status === 'Ready' && o.due > 0 && me?.type === 'Retail' && <Notice tone="amber" action={o.invoice && <Button to={`/bills/${o.invoice.id}`} className="min-h-10 px-4 text-sm">See the bill</Button>}>{inr(o.due)} is due before we can {atHome(o) ? 'deliver' : 'hand over'} your clothes.</Notice>}
 

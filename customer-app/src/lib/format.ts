@@ -13,6 +13,9 @@ export function day(v: string) {
   const d = isoDay(v)
   return d === addDays(0) ? 'Today' : d === addDays(1) ? 'Tomorrow' : d === addDays(-1) ? 'Yesterday' : dayFmt.format(new Date(v))
 }
+/** For a day button: “Mon” over “28”. */
+const weekdayFmt = fmt({ weekday: 'short' }), numberFmt = fmt({ day: 'numeric' })
+export const dayParts = (v: string) => { const d = day(v); return { top: d === 'Today' ? d : weekdayFmt.format(new Date(v)), number: numberFmt.format(new Date(v)) } }
 export const dayTime = (v: string) => `${day(v)}, ${time(v)}`
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 export const ago = (v: string) => { const m = Math.max(0, Math.round((Date.now() - Date.parse(v)) / 60_000)); return m < 1 ? 'just now' : m < 60 ? `${plural(m, 'minute')} ago` : dayTime(v) }
