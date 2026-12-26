@@ -3,17 +3,19 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Badge, Button, Card, Choice, Empty, Fact, Input, Loading, Notice, Page, ReasonSheet, Row, Rows, Search, Select, Sheet, Tabs, Tick, useFeedback } from '@/components/ui'
 import { save, useApi } from '@/lib/api'
-import { useCan, useMe, usePlaces, useRiders, useSettled, useWork } from '@/lib/data'
+import { useCan, useMe, usePlaces, useRiders, useSettled } from '@/lib/data'
 import { ago, dayTime, inr, plural, tel } from '@/lib/format'
 import { fromLocal, STAGE_TEXT, STAGE_TONE, toLocal } from '@/lib/rules'
-import type { Customer, Delivery, Fulfilment, Garment, List, Order, OrderFull, Quotation, Stage } from '@/lib/types'
+import type { Customer, Delivery, Fulfilment, Garment, List, Order, OrderFull } from '@/lib/types'
 
-export const StageBadge = ({ stage }: { stage: Stage }) => <Badge tone={STAGE_TONE[stage]}>{STAGE_TEXT[stage]}</Badge>
+/** An approved order keeps its stage until the labels are made. */
+const isApproved = (o: Order) => o.stage === 'Awaiting Approval' && o.approved
+export const StageBadge = ({ o }: { o: Order }) => (isApproved(o) ? <Badge tone="green">Approved</Badge> : <Badge tone={STAGE_TONE[o.stage]}>{STAGE_TEXT[o.stage]}</Badge>)
 /** One order in a list. `note` replaces the usual second line. */
 export function OrderRow({ o, to, note }: { o: Order; to?: string; note?: string }) {
   return (
     <li><Link to={to ?? `/orders/${o.id}`} className="block px-4 py-3.5 active:bg-canvas">
-      <span className="flex items-start justify-between gap-3"><span className="min-w-0 truncate font-semibold">{o.customer.name}</span><StageBadge stage={o.stage} /></span>
+      <span className="flex items-start justify-between gap-3"><span className="min-w-0 truncate font-semibold">{o.customer.name}</span><StageBadge o={o} /></span>
       <span className="tnum mt-0.5 flex flex-wrap justify-between gap-x-3 text-sm text-ink-mute"><span>{o.code}</span><span>{note ?? `${plural(o.garmentCount, 'garment')}${o.dueAt && !o.closedAt ? `, due ${dayTime(o.dueAt)}` : ''}`}</span></span>
     </Link></li>
   )
@@ -40,7 +42,7 @@ export function OrderScreen() {
   if (!o) return <Page title="Order" back="/orders"><Loading error={error} retry={reload} /></Page>
   const events = o.timeline.toReversed(), started = ['In Production', 'Quality Control', 'Packing', 'Ready', 'Out for Delivery'].includes(o.stage), edit = can('Orders', 'edit') && !o.closedAt
   return (
-    <Page title={o.code} back="/orders" action={<StageBadge stage={o.stage} />}>
+    <Page title={o.code} back="/orders" action={<StageBadge o={o} />}>
       <NextStep o={o} />
       <Card>
         <div className="mb-3 flex items-center justify-between gap-3"><div className="min-w-0"><p className="truncate text-lg font-bold">{can('Customers') ? <Link to={`/customers/${o.customerId}`} className="underline decoration-line-strong underline-offset-4">{o.customer.name}</Link> : o.customer.name}</p>{can('Customers') && <p className="tnum text-ink-soft">{o.customer.mobile}</p>}</div>{can('Customers') && <a href={tel(o.customer.mobile)} aria-label={`Call ${o.customer.name}`} className="grid size-12 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-600"><Phone className="size-5" aria-hidden /></a>}</div>
@@ -62,25 +64,25 @@ export function OrderScreen() {
         {edit && o.stage !== 'Out for Delivery' && <Row title="Change how it goes back" onClick={() => setSheet('back')} />}
         {edit && !started && <Row title="Cancel this order" onClick={() => setSheet('cancel')} />}
       </Rows>
-      {garments && !['Received at Spoke', 'In Transit to Hub'].includes(o.stage) && <Garments list={garments} />}
+      {garments && !['Received at Spoke', 'In Transit to Hub'].includes(o.stage) && <Garments o={o} list={garments} />}
       <Card title="What happened"><ol className="space-y-3">{(all ? events : events.slice(0, 4)).map((e, i) => <li key={i}><p className="font-medium">{e.title}</p>{e.note && <p className="break-words text-sm text-ink-soft">{e.note}</p>}<p className="text-sm text-ink-mute">{ago(e.at)}, {e.by}</p></li>)}</ol>{!all && events.length > 4 && <Button look="quiet" icon={ChevronDown} className="mt-2 -mb-2 w-full" onClick={() => setAll(true)}>Show all {events.length}</Button>}</Card>
       {sheet === 'back' && <GoesBack o={o} onClose={() => setSheet(null)} />}
       {sheet === 'cancel' && <ReasonSheet title="Cancel this order?" label="Why" yes="Cancel order" help={`${o.code} is closed and the garments go back unwashed. This cannot be taken back.`} onClose={() => setSheet(null)} run={(reason) => attempt(async () => { const r = await save<{ cancelled: boolean }>('POST', `/orders/${o.id}/cancel`, { reason }); say(r.cancelled ? 'Order cancelled.' : 'Production has started, so it was not cancelled. The request is noted.', !r.cancelled) })} />}
     </Page>
   )
 }
-function Garments({ list }: { list: Garment[] }) {
-  const [all, setAll] = useState(false)
-  return <section><h2 className="mb-2 font-bold">Garments</h2><Rows>{(all ? list : list.slice(0, 6)).map((g) => <GarmentRow key={g.id} g={g} />)}</Rows>{!all && list.length > 6 && <Button look="quiet" className="mt-1 w-full" onClick={() => setAll(true)}>Show all {list.length}</Button>}</section>
+function Garments({ o, list }: { o: Order; list: Garment[] }) {
+  const [all, setAll] = useState(false), state = (g: Garment) => (g.stage === 'Awaiting Approval' && isApproved(o) ? 'Approved' : g.stage === 'Ready' && o.stage === 'Delivered' ? 'Handed over' : undefined)
+  return <section><h2 className="mb-2 font-bold">Garments</h2><Rows>{(all ? list : list.slice(0, 6)).map((g) => <GarmentRow key={g.id} g={g} state={state(g)} />)}</Rows>{!all && list.length > 6 && <Button look="quiet" className="mt-1 w-full" onClick={() => setAll(true)}>Show all {list.length}</Button>}</section>
 }
-export function GarmentRow({ g, note }: { g: Garment; note?: string }) {
-  return <li><Link to={`/garments/${g.id}`} className="flex items-center justify-between gap-3 px-4 py-3 active:bg-canvas"><span className="min-w-0"><span className="block truncate font-semibold">{g.inspected ? `${g.type}, ${g.colour.toLowerCase()}` : `Garment ${g.number}`}</span><span className="tnum block text-sm text-ink-mute">{note ?? [g.code, g.service].filter(Boolean).join(', ')}</span></span><Badge tone={g.stage === 'Held' || g.qcStatus === 'Failed' ? 'red' : g.stage === 'Ready' ? 'green' : 'grey'}>{g.qcStatus === 'Failed' && g.standardStage === 'QC' ? 'QC failed' : g.stage}</Badge></Link></li>
+export function GarmentRow({ g, note, state }: { g: Garment; note?: string; state?: string }) {
+  return <li><Link to={`/garments/${g.id}`} className="flex items-center justify-between gap-3 px-4 py-3 active:bg-canvas"><span className="min-w-0"><span className="block truncate font-semibold">{g.inspected ? `${g.type}, ${g.colour.toLowerCase()}` : `Garment ${g.number}`}</span><span className="tnum block text-sm text-ink-mute">{note ?? [g.code, g.service].filter(Boolean).join(', ')}</span></span><Badge tone={g.stage === 'Held' || g.qcStatus === 'Failed' ? 'red' : state || g.stage === 'Ready' ? 'green' : 'grey'}>{g.qcStatus === 'Failed' && g.standardStage === 'QC' ? 'QC failed' : state ?? g.stage}</Badge></Link></li>
 }
 
 /** The one thing to do now, for the person who can do it. For everyone else: whom the order waits for. */
 function NextStep({ o }: { o: OrderFull }) {
-  const can = useCan(), { data: me } = useMe(), { name, place } = usePlaces(), { all } = useWork(), [plan, setPlan] = useState(false)
-  const { data: garments } = useApi<Garment[]>(can('Garments') && o.stage === 'Inspection' ? `/orders/${o.id}/garments` : null), { data: quotes } = useApi<List<Quotation>>(can('Quotations') && o.stage === 'Awaiting Approval' ? `/quotations?orderId=${o.id}` : null)
+  const can = useCan(), { data: me } = useMe(), { name, place } = usePlaces(), [plan, setPlan] = useState(false)
+  const { data: garments } = useApi<Garment[]>(can('Garments') && o.stage === 'Inspection' ? `/orders/${o.id}/garments` : null)
   const { data: found } = useApi<List<Delivery>>(can('Delivery') && o.fulfilment === 'Home Delivery' && o.stage === 'Ready' ? `/deliveries?q=${encodeURIComponent(o.code)}` : null), delivery = found?.rows.find((d) => d.orderId === o.id)
   const atHub = !me?.locationId || me.locationId === o.hubId, here = !me?.locationId || me.locationId === o.locationId
   const say = (text: string, action?: { label: string; to?: string; onClick?: () => void; icon?: LucideIcon }) => (
@@ -96,8 +98,7 @@ function NextStep({ o }: { o: OrderFull }) {
       return say(can('Quotations', 'create') ? 'Every garment is inspected. Make the quotation' : 'Every garment is inspected. The store makes the quotation', can('Quotations', 'create') ? { label: 'Make quotation', to: `/orders/${o.id}/quotation` } : undefined)
     }
     case 'Awaiting Approval': {
-      const approved = quotes ? quotes.rows.some((q) => q.status === 'Approved') : all.some((w) => w.orderId === o.id && w.action === 'Issue QR labels')
-      if (approved) return say('Approved. Print the QR labels', atHub && can('Garments', 'create') ? { label: 'Make QR labels', to: `/orders/${o.id}/labels` } : undefined)
+      if (o.approved) return say('Approved. Print the QR labels', atHub && can('Garments', 'create') ? { label: 'Make QR labels', to: `/orders/${o.id}/labels` } : undefined)
       return say('The customer has to approve the quotation', can('Quotations') ? { label: 'Open quotation', to: `/orders/${o.id}/quotation` } : undefined)
     }
     case 'In Production': return say('Garments are on the floor', can('Production') && atHub ? { label: 'Open the floor', to: '/floor' } : undefined)
