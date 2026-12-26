@@ -219,7 +219,7 @@ export const MILESTONES: NavMilestone[] = [
       section('Integrations', integrations, 'Integrations', [
         ['/integrations/whatsapp', 'WhatsApp Business', 'WhatsAppConfig', 'Washinton’s own business account and number.'],
         ['/integrations/payment', 'Payment gateway', 'PaymentConfig', 'One Washinton merchant account.'],
-        ['/integrations/maps', 'Google Maps', 'MapsConfig', 'Directions for riders and the rider’s last position.'],
+        ['/integrations/maps', 'Google Maps', 'MapsConfig', 'Maps, address search and travel times.'],
       ]),
       section('Security & system', security, 'Security', [
         ['/security', 'Security dashboard', 'SecurityDashboard', 'Sign-ins, MFA coverage and sensitive activity.'],

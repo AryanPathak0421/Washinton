@@ -23,8 +23,8 @@ export type CustomerInput = Pick<Customer, 'name' | 'type' | 'mobile' | 'altMobi
 export const saveCustomer = async (input: CustomerInput, id?: string) => (await (id ? save<Saved>('PUT', `/customers/${id}`, input) : save<Saved>('POST', '/customers', input))).id
 export const setCustomerStatus = (c: Customer, status: CustomerStatus, reason: string) => save('POST', `/customers/${c.id}/status`, { status, reason })
 export const saveCreditTerms = (customerId: string, terms: { creditLimit: number; paymentTermsDays: number; billingCycle: string }) => save('PUT', `/customers/${customerId}/credit-terms`, terms)
-export type AddressInput = Omit<Address, 'id' | 'removed' | 'lat' | 'lng'>
-export const saveAddress = ({ customerId, ...input }: AddressInput, id?: string) => (id ? save('PUT', `/customers/${customerId}/addresses/${id}`, input) : save('POST', `/customers/${customerId}/addresses`, input))
+export type AddressInput = Omit<Address, 'id' | 'removed' | 'lat' | 'lng'> & { lat?: number | null; lng?: number | null }
+export const saveAddress = ({ customerId, lat, lng, ...rest }: AddressInput, id?: string, input = { ...rest, ...(lat != null && lng != null && { lat, lng }) }) => (id ? save('PUT', `/customers/${customerId}/addresses/${id}`, input) : save('POST', `/customers/${customerId}/addresses`, input))
 export const removeAddress = (a: Address) => save('DELETE', `/customers/${a.customerId}/addresses/${a.id}`)
 
 /* ---------- Enquiries ---------- */

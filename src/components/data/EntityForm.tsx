@@ -55,12 +55,12 @@ export function buildSchema(fields: FieldDef[]) {
   })
 }
 
-interface FormProps { fields: FieldDef[]; defaults?: FormValues; onSubmit: (v: FormValues) => unknown; onBusy?: (busy: boolean) => void; formId?: string; children?: ReactNode; onChangeValues?: (v: FormValues) => void; columns?: 1 | 2 }
-export function EntityForm({ fields, defaults, onSubmit, onBusy, formId, children, onChangeValues, columns = 2 }: FormProps) {
+interface FormProps { fields: FieldDef[]; defaults?: FormValues; onSubmit: (v: FormValues) => unknown; onBusy?: (busy: boolean) => void; formId?: string; children?: ReactNode; /** Above the fields. It can read and set their values. */ top?: (v: FormValues, set: (patch: FormValues) => void) => ReactNode; onChangeValues?: (v: FormValues) => void; columns?: 1 | 2 }
+export function EntityForm({ fields, defaults, onSubmit, onBusy, formId, children, top, onChangeValues, columns = 2 }: FormProps) {
   const uid = useId()
   const schema = useMemo(() => buildSchema(fields), [fields])
   const initial = useMemo(() => Object.fromEntries(fields.map((f) => [f.name, defaults?.[f.name] ?? (f.type === 'multi' ? [] : f.type === 'checkbox' ? false : '')])), []) // eslint-disable-line react-hooks/exhaustive-deps
-  const { register, handleSubmit, watch, control, formState: { errors } } = useForm<FormValues>({ defaultValues: { ...defaults, ...initial }, resolver: zodResolver(schema) })
+  const { register, handleSubmit, watch, control, setValue, formState: { errors } } = useForm<FormValues>({ defaultValues: { ...defaults, ...initial }, resolver: zodResolver(schema) })
   const [failure, setFailure] = useState('')
   const values = watch(), now = JSON.stringify(values)
   useEffect(() => { onChangeValues?.(JSON.parse(now) as FormValues) }, [now]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -74,6 +74,7 @@ export function EntityForm({ fields, defaults, onSubmit, onBusy, formId, childre
   return (
     <form id={formId} onSubmit={submit} noValidate className="space-y-4">
       {failure && <Notice tone="danger">{failure}</Notice>}
+      {top?.(values, (patch) => { for (const [k, x] of Object.entries(patch)) setValue(k, x, { shouldValidate: !!errors[k] }) })}
       <div className={columns === 2 ? 'grid gap-4 sm:grid-cols-2' : 'grid gap-4'}>
         {fields.filter((f) => !f.show || f.show(values)).map((f) => {
           const id = `${uid}-${f.name}`

@@ -1,11 +1,12 @@
 /** Pickups, deliveries and transfers as one list of stops. */
 import type { Tone } from '@/components/ui'
+import type { Spot } from '@shared/maps'
 import { useApi } from './api'
 import type { Address, Delivery, List, Me, PanelData, Pickup, Place, Rider, Transfer } from './types'
 
 export type Kind = 'pickup' | 'delivery' | 'transfer'
 /** `active` means the rider has started it, or carries something for it. `waiting` means someone else has to act. */
-export interface Task { key: string; kind: Kind; to: string; code: string; at: string; title: string; place: string; text: string; tone: Tone; active: boolean; waiting?: boolean }
+export interface Task { key: string; kind: Kind; to: string; code: string; at: string; title: string; place: string; text: string; tone: Tone; active: boolean; waiting?: boolean; /** The place to go to now, for the map. */ spot?: Spot }
 
 export const useMe = () => useApi<Me>('/auth/me')
 export function useRider() {
@@ -17,8 +18,9 @@ export function usePlaces() {
   return { place: (id: string): Place | undefined => list.find((l) => l.id === id), support: data?.data.company[0]?.supportPhone }
 }
 const area = (a: Address) => `${a.line}, ${a.locality}`
+export const spotOf = (a: Address): Spot => ({ lat: a.lat, lng: a.lng, text: `${area(a)} ${a.pin}` }), spotAt = (p?: Place): Spot | undefined => p && { text: `${p.address}, ${p.locality} ${p.pin}` }
 export function pickupTask(p: Pickup, hub?: Place): Task {
-  const base = { key: p.id, kind: 'pickup' as const, to: `/pickups/${p.id}`, code: p.code, at: p.scheduledAt, title: p.customer.name, place: area(p.address), active: false }
+  const base = { key: p.id, kind: 'pickup' as const, to: `/pickups/${p.id}`, code: p.code, at: p.scheduledAt, title: p.customer.name, place: area(p.address), active: false, spot: p.status === 'Picked up' ? spotAt(hub) : spotOf(p.address) }
   switch (p.status) {
     case 'Assigned': case 'Requested': return { ...base, text: 'Pickup', tone: 'blue' }
     case 'On the way': return { ...base, text: 'Pickup, on the way', tone: 'green', active: true }
@@ -29,7 +31,7 @@ export function pickupTask(p: Pickup, hub?: Place): Task {
   }
 }
 export function deliveryTask(d: Delivery): Task {
-  const base = { key: d.id, kind: 'delivery' as const, to: `/deliveries/${d.id}`, code: d.orderCode, at: d.deliveredAt ?? d.scheduledAt ?? d.attempts.at(-1)?.at ?? new Date().toISOString(), title: d.customer.name, place: area(d.address), active: false }
+  const base = { key: d.id, kind: 'delivery' as const, to: `/deliveries/${d.id}`, code: d.orderCode, at: d.deliveredAt ?? d.scheduledAt ?? d.attempts.at(-1)?.at ?? new Date().toISOString(), title: d.customer.name, place: area(d.address), active: false, spot: spotOf(d.address) }
   switch (d.status) {
     case 'Scheduled': case 'To schedule': return { ...base, text: 'Delivery', tone: 'blue' }
     case 'Out for delivery': return { ...base, text: 'Delivery, on the way', tone: 'green', active: true }
@@ -39,7 +41,7 @@ export function deliveryTask(d: Delivery): Task {
   }
 }
 export function transferTask(t: Transfer, from?: Place, to?: Place): Task {
-  const base = { key: t.id, kind: 'transfer' as const, to: `/transfers/${t.id}`, code: t.code, at: t.receivedAt ?? t.scheduledAt, title: `${from?.name ?? 'Store'} to ${to?.name ?? 'store'}`, place: `${t.expectedBags} ${t.expectedBags === 1 ? 'bag' : 'bags'}`, active: false }
+  const base = { key: t.id, kind: 'transfer' as const, to: `/transfers/${t.id}`, code: t.code, at: t.receivedAt ?? t.scheduledAt, title: `${from?.name ?? 'Store'} to ${to?.name ?? 'store'}`, place: `${t.expectedBags} ${t.expectedBags === 1 ? 'bag' : 'bags'}`, active: false, spot: spotAt(t.status === 'Scheduled' ? from : to) }
   switch (t.status) {
     case 'Scheduled': return { ...base, text: 'Transfer', tone: 'blue' }
     case 'In transit': return { ...base, text: 'Transfer, on the way', tone: 'green', active: true }

@@ -16,5 +16,5 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), phoneApp('user', 'customer-app', 24678), phoneApp('rider', 'rider-app', 24679), phoneApp('staff', 'staff-app', 24680)],
   // The backend runs on its own port. Through this, the browser sees one address.
   server: { proxy: { '/api': 'http://127.0.0.1:4000' } },
-  resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+  resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)), '@shared': fileURLToPath(new URL('./shared', import.meta.url)) } },
 })

@@ -94,6 +94,8 @@ test('a customer books, changes and cancels only their own pickups', async () =>
   await refused(404, 'PUT', `/customer/addresses/${a.addresses[0].id}`, b.token, place()); await refused(404, 'DELETE', `/customer/addresses/${a.addresses[0].id}`, b.token)
   const more = await ok('POST', '/customer/addresses', a.token, place({ label: 'Office', line: 'Tower 2', lat: 9.98, lng: 76.3 }))
   assert.deepEqual([more.length, more[1].lat], [2, 9.98])
+  const there = (await ok('POST', '/customer/pickups', a.token, { ...body, addressId: more[1].id, requestId: randomUUID() })).pickup
+  assert.deepEqual([there.address.lat, there.address.lng], [9.98, 76.3]); await ok('POST', `/customer/pickups/${there.id}/cancel`, a.token, { reason: 'Travelling' })
   await refused(400, 'POST', '/customer/addresses', a.token, place({ lat: 9.98 }))
   // A new street without a new point drops the old point.
   assert.equal((await ok('PUT', `/customer/addresses/${more[1].id}`, a.token, place({ label: 'Office', line: 'Tower 3' })))[1].lat, null)

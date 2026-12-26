@@ -17,8 +17,8 @@ export function TransferScreen() {
       {before && <Notice>{from?.name ?? 'The store'} counts the bags and hands them over in their own account. Then you can leave.</Notice>}
       {t.status === 'Arrived' && <Notice>{to?.name ?? 'The store'} counts the bags now. Wait until they accept them.</Notice>}
       {t.status === 'Count mismatch' && <Notice tone="red" action={support && <Button look="plain" href={tel(support)} className="min-h-10 px-4 text-sm">Call the office</Button>}>{plural(t.expectedBags, 'bag')} left, but {t.receivedBags} were counted here. Count again together.</Notice>}
-      {before && <PlaceCard label="Pick up from" place={from} />}
-      {t.status !== 'Completed' && t.status !== 'Cancelled' && <PlaceCard label="Take to" place={to} />}
+      {before && <PlaceCard label="Pick up from" place={from} map />}
+      {t.status !== 'Completed' && t.status !== 'Cancelled' && <PlaceCard label="Take to" place={to} map={!before} />}
       <Card title="Orders"><ul className="divide-y">{t.orders.map((o) => <li key={o.id} className="flex justify-between gap-4 py-2.5 first:pt-0 last:pb-0"><span className="tnum font-semibold">{o.code}</span><span className="tnum text-ink-soft">{plural(o.packages, 'bag')}</span></li>)}</ul></Card>
     </Page>
   )

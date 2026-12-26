@@ -17,7 +17,7 @@ export function PickupScreen() {
   return (
     <Page title={p.code} back="/orders" hero={<><Hero label={s.text} value={when(p.scheduledAt)}><p className="mt-1 text-brand-100">{p.services.join(', ')}</p>{p.status === 'Requested' && <p className="mt-0.5 text-sm text-brand-200">We tell you when a rider is assigned.</p>}</Hero>{!over && p.status !== 'Failed attempt' && <div className="-mx-2 mt-6"><Steps light names={PICKUP_STEPS} at={pickupStep(p)} /></div>}</>} foot={['Requested', 'Assigned', 'Failed attempt'].includes(p.status) ? <><Button look="danger" onClick={() => setCancel(true)}>Cancel pickup</Button><Button onClick={() => setMove(true)}>Change time</Button></> : over ? <Button onClick={again}>Book again</Button> : undefined}>
       {p.reason && <Notice tone={over ? 'blue' : 'amber'}>{over ? `Reason: ${p.reason}` : `${p.reason}. Choose another time, or wait for our call.`}</Notice>}
-      {p.rider && <RiderLine rider={p.rider} text="is on the way to you" />}
+      {p.rider && <RiderLine rider={p.rider} text="is on the way to you" to={p.address} />}
       <Rows>
         {p.orderId && <Row icon={PackageCheck} title="See your order" note="Your clothes have reached us" to={`/orders/${p.orderId}`} />}
         <Row icon={MapPin} title={p.address.label} note={`${p.address.line}, ${p.address.locality} ${p.address.pin}`} />

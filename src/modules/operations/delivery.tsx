@@ -5,6 +5,7 @@ import { DataTable, type Column } from '@/components/data/DataTable'
 import { FormDialog } from '@/components/data/EntityForm'
 import { Stats } from '@/components/data/Stats'
 import { CustomerName, OrderLink, Stepper, TwoLine, UpdatedAt } from '@/components/domain/domain'
+import { LiveMap } from '@/components/domain/LiveMap'
 import { Directions, RiderPosition } from '@/components/domain/maps'
 import { OtpInput } from '@/components/ui/OtpInput'
 import { Modal, useFeedback } from '@/components/ui/overlay'
@@ -80,10 +81,11 @@ export function DeliverySchedule() {
 }
 const STEPS = ['To schedule', 'Scheduled', 'Out for delivery', 'Delivered']
 export function DeliveryTracking() {
-  const rows = useDeliveries().filter((d) => ['Scheduled', 'Out for delivery'].includes(d.status)).sort((a, b) => b.status.localeCompare(a.status) || a.scheduledAt.localeCompare(b.scheduledAt)), employee = useLookup('employees'), order = useLookup('orders'), address = useLookup('addresses'), can = useCan(), { attempt } = useFeedback(), navigate = useNavigate()
+  const rows = useDeliveries().filter((d) => ['Scheduled', 'Out for delivery'].includes(d.status)).sort((a, b) => b.status.localeCompare(a.status) || a.scheduledAt.localeCompare(b.scheduledAt)), employee = useLookup('employees'), order = useLookup('orders'), address = useLookup('addresses'), customer = useLookup('customers'), can = useCan(), { attempt } = useFeedback(), navigate = useNavigate()
   return (
     <Page>
       {!rows.length && <Card><EmptyState title="Nothing on the road">Scheduled deliveries appear here.</EmptyState></Card>}
+      <LiveMap trips={rows.map((d) => ({ id: d.id, title: `${customer(d.customerId)?.name ?? 'Customer'}, ${order(d.orderId)?.code ?? ''}`, to: address(order(d.orderId)?.destinationId), rider: employee(d.riderId), onOpen: () => navigate(`/orders/${d.orderId}`) }))} />
       <div className="grid gap-4 lg:grid-cols-2">{rows.map((d) => <Card key={d.id}><div className="flex flex-wrap items-start justify-between gap-2"><TwoLine top={<CustomerName id={d.customerId} link={false} />} bottom={`${address(order(d.orderId)?.destinationId)?.locality}, ${employee(d.riderId)?.name}, ${dateTime(d.scheduledAt)}`} /><OrderLink id={d.orderId} /></div><div className="mt-4"><Stepper steps={STEPS} current={d.status} /></div><div className="mt-3 flex flex-wrap items-center justify-between gap-2"><RiderPosition rider={employee(d.riderId)} /><Directions to={address(order(d.orderId)?.destinationId)} /></div>{can('Delivery', 'edit') && <div className="mt-4 flex justify-end">{d.status === 'Scheduled' ? <Button size="sm" onClick={() => attempt(() => startDelivery(d), 'Rider is out for delivery.')}>Start trip</Button> : <Button size="sm" variant="primary" onClick={() => navigate('/delivery/confirm')}>Confirm delivery</Button>}</div>}</Card>)}</div>
     </Page>
   )

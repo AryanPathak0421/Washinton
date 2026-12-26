@@ -1,4 +1,5 @@
 import { MapPin, Pencil, Phone, Plus, ShoppingBag, UserPlus, Users } from 'lucide-react'
+import { AddressMap, type Point } from '@shared/maps'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Badge, Button, Card, Choice, Confirm, Empty, Fact, Input, Loading, Notice, Page, Row, Rows, Search, Select, Sheet, TextArea, Tick, useFeedback } from '@/components/ui'
@@ -58,17 +59,18 @@ function TopUp({ c, onClose }: { c: Customer; onClose: () => void }) {
 }
 const LABELS = ['Home', 'Office', 'Gym', 'Other']
 export function AddressSheet({ customerId, a, onClose, onSaved }: { customerId: string; a?: Address; onClose: () => void; onSaved?: (id: string) => void }) {
-  const { cities, here } = usePlaces(), [v, setV] = useState({ label: a?.label ?? 'Home', line: a?.line ?? '', locality: a?.locality ?? '', pin: a?.pin ?? '', cityId: a?.cityId ?? here?.cityId ?? '', isDefault: a?.isDefault ?? false }), [checked, setChecked] = useState(false), [remove, setRemove] = useState(false), { attempt, busy } = useFeedback()
+  const { cities, here } = usePlaces(), [v, setV] = useState({ label: a?.label ?? 'Home', line: a?.line ?? '', locality: a?.locality ?? '', pin: a?.pin ?? '', cityId: a?.cityId ?? here?.cityId ?? '', isDefault: a?.isDefault ?? false }), [point, setPoint] = useState<Point | null>(null), [checked, setChecked] = useState(false), [remove, setRemove] = useState(false), { attempt, say, busy } = useFeedback()
   const set = (p: Partial<typeof v>) => setV((o) => ({ ...o, ...p })), pinOk = /^[1-9]\d{5}$/.test(v.pin), bad = !v.line.trim() || !v.locality.trim() || !pinOk || !v.cityId, city = cities.find((c) => c.id === v.cityId)
   const send = async (e: FormEvent) => {
     e.preventDefault(); setChecked(true); if (bad) return
     let id = a?.id ?? ''
-    if (await attempt(async () => { const c = await save<Customer>(a ? 'PUT' : 'POST', `/customers/${customerId}/addresses${a ? `/${a.id}` : ''}`, v); id ||= c.addresses.find((x) => x.line === v.line.trim() && x.pin === v.pin)?.id ?? '' }, 'Address saved.')) { onSaved?.(id); onClose() }
+    if (await attempt(async () => { const c = await save<Customer>(a ? 'PUT' : 'POST', `/customers/${customerId}/addresses${a ? `/${a.id}` : ''}`, { ...v, ...point }); id ||= c.addresses.find((x) => x.line === v.line.trim() && x.pin === v.pin)?.id ?? '' }, 'Address saved.')) { onSaved?.(id); onClose() }
   }
   if (remove) return <Confirm title="Remove this address?" yes="Remove" danger onClose={() => setRemove(false)} run={async () => { const ok = await attempt(() => save('DELETE', `/customers/${customerId}/addresses/${a!.id}`), 'Address removed.'); if (ok) onClose(); return ok }}>{a!.line}, {a!.locality}</Confirm>
   return (
     <Sheet title={a ? 'Change address' : 'New address'} onClose={onClose}><form noValidate onSubmit={send} className="space-y-5">
       <Choice label="Kind" className="flex-wrap" options={LABELS.map((l) => ({ value: l, label: l }))} value={v.label} onValue={(label) => set({ label })} />
+      <AddressMap v={v} old={a} point={point} onPoint={setPoint} onWritten={set} say={(t) => say(t, true)} input="mt-1.5 h-12 w-full rounded-xl border border-line-strong bg-white px-3.5 text-base font-normal focus:border-brand-500 focus:outline-2 focus:outline-offset-0 focus:outline-brand-200" button="min-h-12 rounded-xl border border-line-strong bg-white px-4 font-semibold active:bg-canvas disabled:opacity-50" />
       <TextArea label="House, street and landmark" rows={2} maxLength={300} value={v.line} onValue={(line) => set({ line })} error={checked && !v.line.trim() ? 'Enter the address.' : ''} />
       <Input label="Area" value={v.locality} maxLength={120} onValue={(locality) => set({ locality })} error={checked && !v.locality.trim() ? 'Enter the area.' : ''} />
       <Input label="PIN code" inputMode="numeric" value={v.pin} onValue={(p) => set({ pin: p.replace(/\D/g, '').slice(0, 6) })} error={checked && !pinOk ? 'Enter a 6-digit PIN code.' : ''} help={pinOk && city && !city.pins.includes(v.pin) ? `We do not pick up or deliver at this PIN in ${city.name}. The address can still be saved.` : undefined} />

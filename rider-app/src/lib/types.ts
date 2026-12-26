@@ -1,6 +1,6 @@
 /** The answers of the API that a rider needs (backend/src/sales, logistics, auth). */
 export interface Me { id: string; name: string; email: string; roles: string[]; mustChangePassword: boolean }
-export interface Rider { id: string; name: string; mobile: string; vehicle: string | null; onDuty: boolean; workStartedAt: string | null; cashInHand: number }
+export interface Rider { id: string; name: string; mobile: string; vehicle: string | null; onDuty: boolean; workStartedAt: string | null; cashInHand: number; position: { lat: number; lng: number; at: string } | null }
 export interface List<T> { total: number; rows: T[] }
 interface Person { id: string; name: string; mobile: string }
 export interface Address { label: string; line: string; locality: string; pin: string; lat: number | null; lng: number | null }

@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@source '../../shared';
 
 @theme {
   /* Open Sauce has no rupee sign. It comes from Public Sans. */

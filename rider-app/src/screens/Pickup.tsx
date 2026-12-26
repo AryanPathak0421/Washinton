@@ -21,7 +21,7 @@ export function PickupScreen() {
       {wrong && <Notice tone="red" action={support && <Button look="plain" href={tel(support)} className="min-h-10 px-4 text-sm">Call the office</Button>}>You brought {plural(p.bag!.bags, 'bag')}, but the Hub counted {p.bag!.received}. Count again together.</Notice>}
       {carrying && !wrong && <Notice>The Hub counts the bags and accepts them in their own account. After that, this stop is done.</Notice>}
       {p.failReason && <Notice tone="amber">{p.failReason}</Notice>}
-      {carrying ? <PlaceCard label="Take to" place={place(p.hubId)} /> : <Where label="Collect from" name={p.customer.name} address={addressLine(p.address)} phone={p.customer.mobile} point={p.address} />}
+      {carrying ? <PlaceCard label="Take to" place={place(p.hubId)} map /> : <Where label="Collect from" name={p.customer.name} address={addressLine(p.address)} phone={p.customer.mobile} point={p.address} map={going || p.status === 'Assigned'} />}
       <Card title={carrying ? 'What you carry' : 'What to collect'}><dl className="space-y-2"><Fact label="Service">{p.services.join(', ')}</Fact>{p.bag && <Fact label="Bags">{p.bag.bags}</Fact>}{p.estWeightKg !== null && <Fact label="Weight">{p.estWeightKg} kg</Fact>}{carrying && <Fact label="Customer">{p.customer.name}</Fact>}</dl></Card>
       {ask === 'collect' && <CollectSheet path={path} onClose={() => setAsk(null)} />}
       {ask === 'fail' && <ReasonSheet title="Why could you not collect?" reasons={REASONS} onClose={() => setAsk(null)} send={(reason) => save('POST', `${path}/fail`, { reason })} />}

@@ -8,7 +8,7 @@ export interface Event { at: string; title: string; by: string; note: string; in
 
 export interface Work { id: string; stage: string; state: 'Overdue' | 'Approaching limit' | 'On track' | 'No limit set'; ref: string; link: string; orderId: string | null; locationId: string; locationName: string; since: string; dueAt: string | null; responsible: string; reason: string; action: string }
 
-export interface Address { id: string; label: string; line: string; locality: string; pin: string; cityId: string; isDefault: boolean }
+export interface Address { id: string; label: string; line: string; locality: string; pin: string; cityId: string; isDefault: boolean; lat: number | null; lng: number | null }
 export interface Customer { id: string; code: string; name: string; type: 'Retail' | 'B2B'; mobile: string; altMobile: string; email: string; source: string; status: 'Active' | 'Under review' | 'Blacklisted'; flagReason: string; prepaidBalance: number; whatsappConsent: boolean; b2b: { gstin: string; contactPerson: string } | null; addresses: Address[] }
 
 export type Stage = 'Received at Spoke' | 'In Transit to Hub' | 'Inspection' | 'Awaiting Approval' | 'In Production' | 'Quality Control' | 'Packing' | 'Ready' | 'Out for Delivery' | 'Delivered' | 'Returned Unprocessed' | 'Cancelled'

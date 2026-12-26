@@ -5,6 +5,7 @@ import { DataTable } from '@/components/data/DataTable'
 import { FormDialog } from '@/components/data/EntityForm'
 import { Stats } from '@/components/data/Stats'
 import { CustomerName, OrderLink, Stepper, Timeline, TwoLine } from '@/components/domain/domain'
+import { LiveMap } from '@/components/domain/LiveMap'
 import { Directions, RiderPosition } from '@/components/domain/maps'
 import { useFeedback } from '@/components/ui/overlay'
 import { Avatar, Button, Card, DescriptionList, EmptyState, Notice } from '@/components/ui/primitives'
@@ -73,10 +74,11 @@ export function PickupAssignment() {
 
 const STEPS = ['Requested', 'Assigned', 'On the way', 'Picked up', 'Handed over at Hub']
 export function PickupTracking() {
-  const rows = usePickups().filter((p) => ['Assigned', 'On the way', 'Picked up'].includes(p.status)), address = useLookup('addresses'), customer = useLookup('customers'), employee = useLookup('employees'), navigate = useNavigate()
+  const rows = usePickups().filter((p) => ['Assigned', 'On the way', 'Picked up'].includes(p.status)), address = useLookup('addresses'), customer = useLookup('customers'), employee = useLookup('employees'), hubs = useCollection('locations').filter((l) => rows.some((p) => p.hubId === l.id)), navigate = useNavigate()
   return (
     <Page>
       {!rows.length && <Card><EmptyState title="No pickups under way">Assigned pickups appear here until they reach the Hub.</EmptyState></Card>}
+      <LiveMap places={hubs} trips={rows.map((p) => ({ id: p.id, title: `${customer(p.customerId)?.name ?? 'Customer'}, ${p.code}`, to: address(p.addressId), rider: employee(p.riderId), onOpen: () => navigate(`/pickups/${p.id}`) }))} />
       <div className="grid gap-4 lg:grid-cols-2">{rows.map((p) => (
         <Card key={p.id}><button type="button" onClick={() => navigate(`/pickups/${p.id}`)} className="flex w-full flex-wrap items-start justify-between gap-2 text-left"><span><span className="block font-semibold">{customer(p.customerId)?.name}</span><span className="text-[13px] text-ink-mute">{address(p.addressId)?.locality} · {employee(p.riderId)?.name} · {dateTime(p.scheduledAt)}</span></span><TagId muted>{p.code}</TagId></button><div className="mt-4"><Stepper steps={STEPS} current={p.status} /></div><div className="mt-3 flex flex-wrap items-center justify-between gap-2"><RiderPosition rider={employee(p.riderId)} /><Directions to={address(p.addressId)} /></div></Card>
       ))}</div>
@@ -95,7 +97,7 @@ export function PickupDetails() {
       {!['Cancelled', 'Failed attempt'].includes(p.status) ? <Card><Stepper steps={STEPS} current={p.status} done={p.status === 'Handed over at Hub'} /></Card> : <Notice tone="danger">{p.failReason}</Notice>}
       <div className="grid items-start gap-5 xl:grid-cols-3">
         <div className="space-y-5 xl:col-span-2">
-          <Card title="Request"><DescriptionList columns={3} items={[['Customer', <CustomerName key="c" id={customer.id} link={can('Customers')} />], ['Mobile', customer.mobile], ['Source', p.source], ['Address', <span key="a">{address.line}, {address.locality} {address.pin} <Directions to={address} /></span>], ['City', city(p.cityId)?.name], ['Scheduled', dateTime(p.scheduledAt)], ['Services', p.services.join(', ')], ['Processing Hub', hub?.name], ['Suggested Spoke', spoke?.name ?? 'None eligible']]} /></Card>
+          <Card title="Request"><DescriptionList columns={3} items={[['Customer', <CustomerName key="c" id={customer.id} link={can('Customers')} />], ['Mobile', customer.mobile], ['Source', p.source], ['Address', <span key="a">{address.line}, {address.locality} {address.pin} <Directions to={address} /></span>], ['City', city(p.cityId)?.name], ['Scheduled', dateTime(p.scheduledAt)], ['Services', p.services.join(', ')], ['Processing Hub', hub?.name], ['Suggested Spoke', spoke?.name ?? 'None eligible']]} />{isOpen(p) && <LiveMap bare trips={[{ id: p.id, title: customer.name, to: address, rider: p.status === 'On the way' ? rider : undefined }]} />}</Card>
           <Card title="Collection" description="Weight and price are provisional until Hub inspection"><DescriptionList columns={3} items={[['Rider', rider?.name ?? 'Not assigned'], ['Bag ID', <TagId key="b" muted>{p.bagId}</TagId>], ['Weight', p.estWeightKg ? kg(p.estWeightKg) : '—'], ...(riderOnly ? [] : [['Rider estimate', p.estAmount ? inr(p.estAmount) : '—'] as [string, string]])]} /></Card>
         </div>
         <Card title="Timeline"><Timeline events={p.timeline} /></Card>

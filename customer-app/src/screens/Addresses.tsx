@@ -1,7 +1,8 @@
-import { LocateFixed, MapPin, Plus } from 'lucide-react'
+import { AddressMap } from '@shared/maps'
+import { MapPin, Plus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Badge, Button, Choice, Empty, Input, Loading, Notice, Page, Row, Rows, Sheet, Tick, useFeedback } from '@/components/ui'
+import { Badge, Button, Choice, Empty, Input, Loading, Page, Row, Rows, Sheet, Tick, useFeedback } from '@/components/ui'
 import { save, useApi } from '@/lib/api'
 import type { About, Address, Me } from '@/lib/types'
 
@@ -21,14 +22,9 @@ export function AddressForm() {
 }
 const LABELS: Address['label'][] = ['Home', 'Office', 'Gym', 'Other']
 function Form({ old, about, first }: { old?: Address; about: About; first: boolean }) {
-  const [v, setV] = useState({ label: old?.label ?? 'Home', line: old?.line ?? '', locality: old?.locality ?? '', pin: old?.pin ?? '', isDefault: old?.isDefault ?? first }), [point, setPoint] = useState<{ lat: number; lng: number } | null>(null), [finding, setFinding] = useState(false), [remove, setRemove] = useState(false)
+  const [v, setV] = useState({ label: old?.label ?? 'Home', line: old?.line ?? '', locality: old?.locality ?? '', pin: old?.pin ?? '', isDefault: old?.isDefault ?? first }), [point, setPoint] = useState<{ lat: number; lng: number } | null>(null), [remove, setRemove] = useState(false)
   const { attempt, say, busy } = useFeedback(), navigate = useNavigate(), set = (p: Partial<typeof v>) => setV((x) => ({ ...x, ...p }))
   const full = /^\d{6}$/.test(v.pin), city = about.cities.find((c) => c.pins.includes(v.pin)), leave = () => ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate('/account/addresses', { replace: true }))
-  const locate = () => {
-    if (!navigator.geolocation) return say('This phone cannot share its location.', true)
-    setFinding(true)
-    navigator.geolocation.getCurrentPosition((p) => { setFinding(false); setPoint({ lat: p.coords.latitude, lng: p.coords.longitude }) }, () => { setFinding(false); say('We could not get your location. The written address is enough.', true) }, { enableHighAccuracy: true, timeout: 15_000 })
-  }
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     const body = { ...v, line: v.line.trim(), locality: v.locality.trim(), cityId: city!.id, ...point }
@@ -38,10 +34,10 @@ function Form({ old, about, first }: { old?: Address; about: About; first: boole
     <Page title={old ? 'Edit address' : 'Add an address'} back="/account/addresses">
       <form onSubmit={submit} className="space-y-5">
         <Choice label="Kind of address" className="flex-wrap" options={LABELS.map((l) => ({ value: l, label: l }))} value={v.label} onValue={(label) => set({ label })} />
+        <AddressMap v={v} old={old} point={point} onPoint={setPoint} onWritten={set} say={(t) => say(t, true)} here input="mt-1.5 h-12 w-full rounded-xl border border-line-strong bg-white px-3.5 text-base font-normal focus:border-brand-500 focus:outline-2 focus:outline-offset-0 focus:outline-brand-200" button="min-h-12 rounded-xl border border-line-strong bg-white px-4 font-semibold active:bg-canvas disabled:opacity-50" />
         <Input label="PIN code" inputMode="numeric" autoComplete="postal-code" maxLength={6} value={v.pin} onValue={(x) => set({ pin: x.replace(/\D/g, '') })} help={city ? `We serve ${city.name}.` : undefined} error={full && !city ? `We do not serve this PIN code yet. We are in ${about.cities.map((c) => c.name).join(', ')}.` : undefined} />
         <Input label="House, building and street" autoComplete="street-address" maxLength={300} value={v.line} onValue={(line) => set({ line })} />
         <Input label="Area or locality" autoComplete="address-level3" maxLength={120} value={v.locality} onValue={(locality) => set({ locality })} />
-        {point || (old?.lat != null && old.line === v.line.trim() && old.pin === v.pin) ? <Notice tone="green" action={<button type="button" onClick={locate} className="font-semibold underline">Use where I am now</button>}>The rider can find the exact place on the map.</Notice> : <Button look="plain" icon={LocateFixed} className="w-full" busy={finding} onClick={locate}>{finding ? 'Finding you…' : 'I am here now, save the map location'}</Button>}
         {!(old?.isDefault || first) && <Tick checked={v.isDefault} onValue={(isDefault) => set({ isDefault })} label="Make this my default address" />}
         <Button type="submit" className="w-full" busy={busy} disabled={!city || !v.line.trim() || !v.locality.trim()}>Save address</Button>
         {old?.isDefault && <p className="text-center text-sm text-ink-mute">This is your default address. To remove it, make another one the default first.</p>}

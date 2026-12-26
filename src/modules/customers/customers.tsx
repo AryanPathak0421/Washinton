@@ -1,10 +1,11 @@
+import { AddressMap } from '@shared/maps'
 import { MapPin, Pencil, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { z } from 'zod'
 import { ChartCard } from '@/components/charts/charts'
 import { DataTable, type Column } from '@/components/data/DataTable'
-import { EntityForm, FormDialog, rules, type FieldDef } from '@/components/data/EntityForm'
+import { EntityForm, FormDialog, rules, type FieldDef, type FormValues } from '@/components/data/EntityForm'
 import { Stats } from '@/components/data/Stats'
 import { CustomerName, OrderLink, TwoLine } from '@/components/domain/domain'
 import { useFeedback } from '@/components/ui/overlay'
@@ -84,11 +85,11 @@ export function CustomerForm() {
   return (
     <Page title={c ? `Edit ${c.name}` : 'Add customer'}>
       <Card className="max-w-3xl">
-        <EntityForm fields={fields} defaults={c ? { ...c, ...c.b2b } : { type: params.get('type') ?? 'Retail', source: 'Store Panel', label: 'Home', creditLimit: 0, paymentTermsDays: 0, billingCycle: 'Monthly' }} onSubmit={async (v) => {
+        <EntityForm fields={fields} top={c ? undefined : (v, set) => <AddressPlace v={v} set={set} />} defaults={c ? { ...c, ...c.b2b } : { type: params.get('type') ?? 'Retail', source: 'Store Panel', label: 'Home', creditLimit: 0, paymentTermsDays: 0, billingCycle: 'Monthly' }} onSubmit={async (v) => {
           const key = await saveCustomer({ name: v.name, type: v.type, mobile: v.mobile, altMobile: v.altMobile, email: v.email, source: v.source, whatsappConsent: !!v.whatsappConsent, b2b: b2b(v) ? { gstin: v.gstin, contactPerson: v.contactPerson } : undefined }, id)
           // The customer exists from here on, so a problem with the rest is shown on the profile, not here.
           try {
-            if (!c) await saveAddress({ customerId: key, label: v.label, line: v.line, locality: v.locality, pin: v.pin, cityId: v.cityId, isDefault: true })
+            if (!c) await saveAddress({ customerId: key, label: v.label, line: v.line, locality: v.locality, pin: v.pin, cityId: v.cityId, isDefault: true, ...v.point })
             if (terms(v)) await saveCreditTerms(key, { creditLimit: v.creditLimit, paymentTermsDays: v.paymentTermsDays, billingCycle: v.billingCycle })
             toast(c ? 'Customer updated.' : 'Customer added.')
           } catch (e) { toast(`The customer is saved, but the address or credit terms are not. ${(e as Error).message}`, 'error') }
@@ -102,9 +103,14 @@ const addressFields = (cities: { value: string; label: string }[]): FieldDef[] =
   { name: 'label', label: 'Address label', type: 'select', options: ['Home', 'Office', 'Gym', 'Other'], required: true }, { name: 'cityId', label: 'City', type: 'select', options: cities, required: true, help: (v) => { if (!v.cityId || !/^\d{6}$/.test(v.pin ?? '')) return undefined; return checkCoverage({ cityId: v.cityId, pin: v.pin }).message } },
   { name: 'line', label: 'Address', required: true, wide: true }, { name: 'locality', label: 'Locality', required: true }, { name: 'pin', label: 'PIN code', required: true, schema: rules.pin as z.ZodType },
 ]
+/** The exact place for the rider. A point is sent only when someone sets a new one. */
+function AddressPlace({ v, set, old }: { v: FormValues; set: (patch: FormValues) => void; old?: Address }) {
+  const { toast } = useFeedback()
+  return <AddressMap v={{ line: v.line ?? '', locality: v.locality ?? '', pin: v.pin ?? '' }} old={old} point={v.point ?? null} onPoint={(point) => set({ point })} onWritten={set} say={(t) => toast(t, 'error')} input="mt-1 h-9 w-full rounded-lg border border-line-strong bg-white px-3 font-normal focus:border-brand-500 focus:outline-2 focus:outline-brand-200" button="min-h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-medium hover:bg-brand-50 disabled:opacity-50" />
+}
 export function AddressDialog({ customerId, address, onClose }: { customerId?: string; address?: Address; onClose: () => void }) {
   const cities = useCollection('cities'), customers = useCollection('customers')
-  return <FormDialog title={address ? 'Edit address' : 'Add address'} fields={[...(customerId ? [] : [{ name: 'customerId', label: 'Customer', type: 'select' as const, required: true, wide: true, options: customers.map((c) => ({ value: c.id, label: `${c.name} (${c.code})` })) }]), ...addressFields(cities.map((x) => ({ value: x.id, label: x.name }))), { name: 'isDefault', label: 'Use as default address', type: 'checkbox', wide: true }]} defaults={address ?? { label: 'Home' }} submitLabel="Save address" success="Address saved." onClose={onClose} onSubmit={(v) => saveAddress({ customerId: customerId ?? v.customerId, label: v.label, line: v.line, locality: v.locality, pin: v.pin, cityId: v.cityId, isDefault: !!v.isDefault } as AddressInput, address?.id)} />
+  return <FormDialog title={address ? 'Edit address' : 'Add address'} fields={[...(customerId ? [] : [{ name: 'customerId', label: 'Customer', type: 'select' as const, required: true, wide: true, options: customers.map((c) => ({ value: c.id, label: `${c.name} (${c.code})` })) }]), ...addressFields(cities.map((x) => ({ value: x.id, label: x.name }))), { name: 'isDefault', label: 'Use as default address', type: 'checkbox', wide: true }]} defaults={address ?? { label: 'Home' }} top={(v, set) => <AddressPlace v={v} set={set} old={address} />} submitLabel="Save address" success="Address saved." onClose={onClose} onSubmit={(v) => saveAddress({ customerId: customerId ?? v.customerId, label: v.label, line: v.line, locality: v.locality, pin: v.pin, cityId: v.cityId, isDefault: !!v.isDefault, ...v.point } as AddressInput, address?.id)} />
 }
 
 export function CustomerAddresses() {

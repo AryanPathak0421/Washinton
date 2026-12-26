@@ -12,8 +12,8 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
     "isolatedModules": true,
-    "types": ["vite/client"],
-    "paths": { "@/*": ["./src/*"] }
+    "types": ["vite/client", "google.maps"],
+    "paths": { "@/*": ["./src/*"], "@shared/*": ["../shared/*"] }
   },
   "include": ["src"]
 }

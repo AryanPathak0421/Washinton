@@ -7,7 +7,7 @@ export interface Me { id: string; code: string; name: string; type: 'Retail' | '
 export interface Credit { creditLimit: number; used: number; unbilled: number; overdue: number; paymentTermsDays: number; billingCycle: string }
 export interface List<T> { total: number; rows: T[] }
 export interface Rider { name: string; position: { lat: number; lng: number; at: string } | null }
-type ShortAddress = Pick<Address, 'id' | 'label' | 'line' | 'locality' | 'pin'>
+export type ShortAddress = Pick<Address, 'id' | 'label' | 'line' | 'locality' | 'pin' | 'lat' | 'lng'>
 export interface Event { at: string; title: string }
 
 export type PickupStatus = 'Requested' | 'Assigned' | 'On the way' | 'Picked up' | 'Handed over at Hub' | 'Failed attempt' | 'Cancelled'

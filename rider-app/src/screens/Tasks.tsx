@@ -1,13 +1,14 @@
 import clsx from 'clsx'
-import { Bell, LocateFixed, LocateOff, UserRound, WalletMinimal } from 'lucide-react'
+import { MapView, hasMaps, usePoints, type Pin } from '@shared/maps'
+import { Bell, LocateFixed, LocateOff, Map as MapIcon, UserRound, WalletMinimal } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Art, Scooter } from '@/components/Art'
 import { Stops } from '@/components/Stop'
 import { Button, Loading, Notice, Sheet, useFeedback } from '@/components/ui'
 import { save, useApi } from '@/lib/api'
 import { addDays, day, dayIn, inr, isoDay, plural, time } from '@/lib/format'
-import type { Sharing } from '@/lib/position'
+import { useHere, type Sharing } from '@/lib/position'
 import { useRider, useTasks, type Kind, type Task } from '@/lib/tasks'
 import type { List, Notification } from '@/lib/types'
 
@@ -27,17 +28,23 @@ function Duty({ onDuty, id, busyWith }: { onDuty: boolean; id: string; busyWith:
 const Location = ({ state }: { state: Sharing }) => (state === 'blocked' ? <Notice tone="amber">Your location is off. Allow it for this site in your browser, so that customers can see when you are near.</Notice>
   : state === 'off' ? null : <p className="flex items-center gap-2 text-sm text-ink-mute">{state === 'on' ? <LocateFixed className="size-4 shrink-0 text-emerald-700" aria-hidden /> : <LocateOff className="size-4 shrink-0" aria-hidden />}{state === 'on' ? 'Sharing your location while this app is open' : state === 'waiting' ? 'Finding your location…' : 'No location just now. We keep trying.'}</p>)
 
+/** The stops up to tonight, numbered in the order of the list. Two stops at one place share a pin. */
+function RunMap({ tasks }: { tasks: Task[] }) {
+  const navigate = useNavigate(), me = useHere(), found = usePoints(Object.fromEntries(tasks.flatMap((t) => (t.spot ? [[t.key, t.spot] as const] : [])))), at = new Map<string, Pin>()
+  tasks.forEach((t, i) => { const p = found[t.key]?.at; if (!p) return; const k = `${p.lat},${p.lng}`, same = at.get(k); if (same) same.label += `,${i + 1}`; else at.set(k, { id: t.key, at: p, kind: 'stop', title: t.title, label: `${i + 1}`, onClick: () => navigate(t.to) }) })
+  return <><MapView pins={[...at.values(), ...(me ? [{ id: 'me', at: me, kind: 'rider' as const, title: 'You' }] : [])]} label="Map of your stops" className="mt-3 h-80 rounded-2xl" whole /><p className="mt-2 text-sm text-ink-mute">Numbers follow the list below. Tap a pin to open the stop.</p></>
+}
 const title = 'mb-3 text-xl font-bold tracking-tight'
 const KINDS: [Kind, string][] = [['pickup', 'Pickups'], ['delivery', 'Deliveries'], ['transfer', 'Transfers']], round = 'relative grid size-10 shrink-0 place-items-center rounded-full bg-white text-brand-950 shadow-card active:bg-canvas'
 export function Tasks({ sharing }: { sharing: Sharing }) {
-  const { rider } = useRider(), { tasks: all, loaded, error, reload } = useTasks(true), { data: news } = useApi<List<Notification>>('/notifications?limit=50', 60), [picked, setPicked] = useState<Kind | null>(null)
+  const { rider } = useRider(), { tasks: all, loaded, error, reload } = useTasks(true), { data: news } = useApi<List<Notification>>('/notifications?limit=50', 60), [picked, setPicked] = useState<Kind | null>(null), [map, setMap] = useState(false)
   // The head is green on duty and navy off duty. The phone's own status bar follows.
   const onDuty = !!rider?.onDuty, colour = onDuty ? '#0b6b50' : '#12305a'
   useEffect(() => { document.title = 'Rider · Washinton' }, [])
   useEffect(() => { const m = document.querySelector<HTMLMetaElement>('meta[name=theme-color]'); if (m) m.content = colour; return () => { if (m) m.content = '#12305a' } }, [colour])
   const count = (k: Kind) => all.filter((t) => t.kind === k).length, kind = picked && count(picked) ? picked : null, tasks = kind ? all.filter((t) => t.kind === kind) : all
   const split = (l: Task[]) => { const now = new Date().toISOString(), byTime = (a: Task, b: Task) => a.at.localeCompare(b.at), next = l.filter((t) => !t.active).sort(byTime); return { active: l.filter((t) => t.active).sort((a, b) => Number(!!a.waiting) - Number(!!b.waiting) || byTime(a, b)), late: next.filter((t) => t.at < now), coming: next.filter((t) => t.at >= now) } }
-  const run = split(all), first = run.active[0] ?? run.late[0] ?? run.coming[0], { active, late, coming } = split(tasks), days = [...new Set(coming.map((t) => isoDay(t.at)))], today = all.filter((t) => t.active || isoDay(t.at) <= addDays(0)).length, unread = news?.rows.filter((n) => !n.read).length ?? 0
+  const run = split(all), first = run.active[0] ?? run.late[0] ?? run.coming[0], { active, late, coming } = split(tasks), days = [...new Set(coming.map((t) => isoDay(t.at)))], tonight = [...active, ...late, ...coming.filter((t) => isoDay(t.at) <= addDays(0))], today = all.filter((t) => t.active || isoDay(t.at) <= addDays(0)).length, unread = news?.rows.filter((n) => !n.read).length ?? 0
   return (
     <div className="-mb-20 min-h-dvh bg-white pb-20">
       <header className="safe-top overflow-hidden rounded-b-[1.75rem] text-white transition-colors duration-500" style={{ backgroundColor: colour }}>
@@ -56,6 +63,7 @@ export function Tasks({ sharing }: { sharing: Sharing }) {
         {rider && rider.cashInHand > 0 && <Link to="/account" className="flex items-center gap-3 rounded-2xl bg-amber-100 p-4 text-amber-950 active:bg-amber-200"><WalletMinimal className="size-6 shrink-0" aria-hidden /><span className="min-w-0 flex-1"><span className="tnum block font-bold">{inr(rider.cashInHand)} cash with you</span><span className="block text-sm">Give the full amount to the store.</span></span></Link>}
         {onDuty && <Location state={sharing} />}
         {error && loaded && <Notice tone="amber">{error.message} This list may be out of date.</Notice>}
+        {hasMaps && tonight.length > 0 && <section><Button look="plain" icon={MapIcon} className="w-full" aria-expanded={map} onClick={() => setMap(!map)}>{map ? 'Hide the map' : 'See the stops on a map'}</Button>{map && <RunMap tasks={tonight} />}</section>}
         {!loaded ? <Loading error={error} retry={reload} /> : <>
           {active.length > 0 && <section><h2 className={title}>Under way</h2><Stops list={active} /></section>}
           {late.length > 0 && <section><h2 className={clsx(title, 'text-red-700')}>Late</h2><Stops list={late} late /></section>}
