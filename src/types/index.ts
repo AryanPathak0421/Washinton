@@ -1,4 +1,4 @@
-import type { City, CompanySettings, Employee, Holiday, Location, PlaceHours, RolePolicy, WorkingDay } from './administration'
+import type { Banner, City, CompanySettings, Employee, Holiday, Location, PlaceHours, RolePolicy, WorkingDay } from './administration'
 import type { Address, Complaint, Customer, Enquiry, Order, PickupRequest, Quotation } from './customers'
 import type { CashClosing, CreditNote, Delivery, Expense, GoodsReceipt, Invoice, Item, Payment, PrepaidTxn, PurchaseOrder, Refund, StockBalance, StockMovement, StockTransfer, Supplier } from './operations'
 import type { AppNotification, AuditLog, LoginEvent, NotificationRule, Session, SlaRule, WorkItem } from './platform'
@@ -19,6 +19,7 @@ export interface Collections {
   workingDays: WorkingDay
   placeHours: PlaceHours
   holidays: Holiday
+  banners: Banner
   company: CompanySettings
   customers: Customer
   addresses: Address

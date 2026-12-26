@@ -31,4 +31,5 @@ export interface Destination { fulfilment: Order['fulfilment']; id: string; name
 export interface Complaint { id: string; code: string; category: string; status: 'Open' | 'Answered' | 'Resolved'; createdAt: string; orderId: string | null; orderCode: string | null; messages: { at: string; by: string; fromCustomer: boolean; text: string }[] }
 export interface Invoice { id: string; code: string; status: 'Issued' | 'Part paid' | 'Paid'; total: number; credited: number; due: number; issuedAt: string; dueAt: string | null; orders: { id: string; code: string; amount: number }[] }
 export interface PrepaidTxn { id: string; type: 'Top-up' | 'Redeemed' | 'Refund'; amount: number; balanceAfter: number; at: string }
+export interface Banner { id: string; title: string; body: string; button: string; colour: 'Blue' | 'Mint' | 'Amber' | 'Violet'; place: 'Top' | 'Spotlight'; tint: string | null; image: string | null; showText: boolean; opens: string }
 export interface Notification { id: number; title: string; body: string; link: string; at: string; read: boolean }

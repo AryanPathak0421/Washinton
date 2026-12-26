@@ -20,7 +20,10 @@ export async function shrink(file: File): Promise<Blob> {
   try {
     const image = await createImageBitmap(file), scale = Math.min(1, 1800 / Math.max(image.width, image.height)), canvas = document.createElement('canvas')
     canvas.width = Math.round(image.width * scale); canvas.height = Math.round(image.height * scale)
-    canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height)
+    const paper = canvas.getContext('2d')!
+    // A see-through picture would turn black as a JPEG.
+    paper.fillStyle = '#fff'; paper.fillRect(0, 0, canvas.width, canvas.height)
+    paper.drawImage(image, 0, 0, canvas.width, canvas.height)
     return await new Promise((resolve) => canvas.toBlob((b) => resolve(b ?? file), 'image/jpeg', 0.85))
   } catch { return file }
 }

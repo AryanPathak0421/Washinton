@@ -28,7 +28,7 @@ const section = (label: string, load: Loader, module: PermissionModule, rows: Ro
 
 const locations: Loader = () => import('@/modules/foundation/locations')
 const people: Loader = () => import('@/modules/foundation/people')
-const companyPages: Loader = () => import('@/modules/foundation/company')
+const companyPages: Loader = async () => ({ ...(await import('@/modules/foundation/company')), ...(await import('@/modules/foundation/banners')) })
 const customers: Loader = () => import('@/modules/customers/customers')
 const enquiries: Loader = async () => ({ ...(await import('@/modules/customers/enquiries')), ...(await import('@/modules/customers/complaints')) })
 const pickups: Loader = () => import('@/modules/customers/pickups')
@@ -72,6 +72,7 @@ export const MILESTONES: NavMilestone[] = [
         ['/company', 'Company settings', 'CompanySettingsPage', 'Business identity, document numbering and approval limits.'],
         ['/working-hours', 'Working hours', 'WorkingHours', 'Company hours, with separate hours for any city, Hub or Spoke.'],
         ['/holidays', 'Holidays', 'Holidays', 'Holidays and emergency closures for the company, a city, a Hub or a Spoke.'],
+        ['/banners', 'App banners', 'Banners', 'Offers and news on the first screen of the customer app.'],
       ]),
     ],
   },

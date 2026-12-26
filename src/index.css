@@ -1,7 +1,8 @@
 @import 'tailwindcss';
 
 @theme {
-  --font-sans: 'Public Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  /* Open Sauce has no rupee sign. It comes from Public Sans. */
+  --font-sans: 'Open Sauce One', 'Public Sans Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
   /* Navy / blue brand scale */

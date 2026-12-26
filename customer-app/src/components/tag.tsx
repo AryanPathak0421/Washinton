@@ -5,12 +5,13 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { day, dayIn, inr, plural, time, when } from '@/lib/format'
 import type { Order, Pickup } from '@/lib/types'
-import { orderState, orderSteps, PICKUP_STEPS, pickupState, pickupStep, serviceIcon, serviceTint, type Tone } from '@/lib/words'
+import { orderState, orderSteps, PICKUP_STEPS, pickupState, pickupStep, type Tone } from '@/lib/words'
+import { ServiceArt } from './ServiceArt'
 import { Bars } from './ui'
 
 /** What the customer has to do shows as a coloured stub. */
 export const orderAction = (o: Order) => (o.needsApproval ? 'See the price and approve' : o.status === 'Out for Delivery' ? 'See your delivery OTP' : null)
-export const ServiceMark = ({ of, className }: { of: string; className?: string }) => { const Icon = serviceIcon(of); return <span className={clsx('grid size-12 shrink-0 place-items-center rounded-2xl', serviceTint(of), className)}><Icon className="size-6" strokeWidth={1.9} aria-hidden /></span> }
+export const ServiceMark = ({ of, className }: { of: string; className?: string }) => <span className={clsx('grid size-12 shrink-0 place-items-center rounded-2xl bg-brand-50', className)}><ServiceArt of={of} className="size-[76%]" /></span>
 const words: Record<Tone, string> = { blue: 'text-ink', green: 'text-emerald-700', amber: 'text-amber-800', red: 'text-red-700', grey: 'text-ink-soft' }
 
 function Tag({ to, code, services, state, tone, steps, action, stub }: { to: string; code: string; services: string[]; state: string; tone: Tone; steps?: [number, number]; action?: string | null; stub: ReactNode }) {

@@ -21,6 +21,8 @@ Customers sign in with a code from WhatsApp. Without WhatsApp, set `LOG_SIGN_IN_
 
 - `src/screens/`: one file for each part of the app
 - `src/components/`: shared parts. `tag.tsx` is the laundry tag that orders and pickups are shown as
+- `src/components/Banners.tsx`: the head of the first screen and the row “In the spotlight”. Staff manage both in the web panel, under Company, App banners
+- `src/components/ServiceArt.tsx`: the drawn picture of each service
 - `src/lib/api.ts`: calls to the API, the sign-in, and `useApi`, which loads and refreshes a screen
 - `src/lib/words.ts`: the words and colours for each status
 - `public/sw.js`: keeps the app's own files for opening offline. Orders, bills and photos are never kept

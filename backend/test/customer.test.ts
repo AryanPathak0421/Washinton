@@ -293,3 +293,32 @@ test('browser push is encrypted as the standard says, and signed by this server'
   assert.match(JSON.parse(b(claims).toString()).sub, /^mailto:/)
   gone = true; await answer(); await flush(); gone = false; assert.equal(await db.one('SELECT 1 FROM push_devices WHERE customer_id = $1', [a.id]), undefined)
 })
+test('the app shows the banners that are on, in their city and on their days', async () => {
+  const c = await user(), shown = async () => (await ok('GET', '/customer/banners', c.token)).map((b: any) => b.title), add = (o: object) => ok('POST', '/banners', who.owner, o), day = (n: number) => new Date(Date.now() + 330 * 60_000 + n * 86_400_000).toISOString().slice(0, 10)
+  const all = await add({ title: 'All', opens: 'book:Dry Clean' }), kochi = await add({ title: 'Kochi', cityId: 'koc', startsOn: day(0), endsOn: day(0) })
+  await add({ title: 'Other city', cityId: 'tvm' }); await add({ title: 'Later', startsOn: day(1) }); await add({ title: 'Over', endsOn: day(-1) }); await add({ title: 'Off', active: false })
+  assert.deepEqual(await shown(), ['Kochi', 'All'])
+  await ok('PUT', '/banners/order', who.owner, { ids: [all.id, kochi.id] })
+  assert.deepEqual(await shown(), ['All', 'Kochi'])
+  // The picture opens without a sign-in, and is gone once it is replaced or its banner removed.
+  const at = (f: string) => fetch(`${base}/api/customer/banners/${f}`), first = (await ok('POST', `/banners/${all.id}/picture`, who.owner, PNG)).image as string, got = await at(first)
+  assert.deepEqual([got.status, got.headers.get('content-type')], [200, 'image/png'])
+  const second = (await ok('POST', `/banners/${all.id}/picture`, who.owner, PNG)).image as string
+  assert.deepEqual([(await at(first)).status, (await at(second)).status, (await at('nothing.png')).status], [404, 200, 404])
+  assert.equal((await ok('PUT', `/banners/${all.id}`, who.owner, { title: 'All of us' })).image, second, 'a change of text keeps the picture')
+  assert.equal((await call('DELETE', `/banners/${all.id}`, who.owner)).status, 204)
+  assert.equal((await at(second)).status, 404)
+  assert.deepEqual(await shown(), ['Kochi'])
+  assert.equal((await ok('GET', '/panel/data', who.owner)).data.banners.length, 5)
+  assert.ok(await db.one(`SELECT 1 FROM audit_logs WHERE action = 'Banner removed' AND entity = 'All of us'`))
+})
+test('only staff who may change company settings change banners', async () => {
+  const c = await user()
+  for (const t of [who.hub, who.rider, who.production]) { await refused(403, 'POST', '/banners', t, { title: 'x' }); await refused(403, 'GET', '/banners', t) }
+  assert.equal((await call('POST', '/banners', c.token, { title: 'x' })).status, 401)
+  assert.equal((await call('GET', '/customer/banners')).status, 401)
+  await refused(400, 'POST', '/banners', who.owner, { title: '' }); await refused(400, 'POST', '/banners', who.owner, { title: 'x', opens: 'https://example.com' }); await refused(400, 'POST', '/banners', who.owner, { title: 'x', startsOn: '2027-01-02', endsOn: '2027-01-01' })
+  await refused(422, 'POST', '/banners', who.owner, { title: 'x', cityId: 'nowhere' }); await refused(400, 'POST', '/banners', who.owner, { title: 'x', tint: 'red;}' })
+  const low = await ok('POST', '/banners', who.owner, { title: 'Low', place: 'Spotlight', tint: '#0E7490', active: false }); assert.deepEqual([low.place, low.tint], ['Spotlight', '#0e7490'])
+  const b = await ok('POST', '/banners', who.owner, { title: 'Plain', active: false }); await refused(422, 'POST', `/banners/${b.id}/picture`, who.owner, Buffer.from('not a picture'))
+})

@@ -37,7 +37,7 @@ function Form({ old, about, first }: { old?: Address; about: About; first: boole
   return (
     <Page title={old ? 'Edit address' : 'Add an address'} back="/account/addresses">
       <form onSubmit={submit} className="space-y-5">
-        <Choice label="Kind of address" options={LABELS.map((l) => ({ value: l, label: l }))} value={v.label} onValue={(label) => set({ label })} />
+        <Choice label="Kind of address" className="flex-wrap" options={LABELS.map((l) => ({ value: l, label: l }))} value={v.label} onValue={(label) => set({ label })} />
         <Input label="PIN code" inputMode="numeric" autoComplete="postal-code" maxLength={6} value={v.pin} onValue={(x) => set({ pin: x.replace(/\D/g, '') })} help={city ? `We serve ${city.name}.` : undefined} error={full && !city ? `We do not serve this PIN code yet. We are in ${about.cities.map((c) => c.name).join(', ')}.` : undefined} />
         <Input label="House, building and street" autoComplete="street-address" maxLength={300} value={v.line} onValue={(line) => set({ line })} />
         <Input label="Area or locality" autoComplete="address-level3" maxLength={120} value={v.locality} onValue={(locality) => set({ locality })} />

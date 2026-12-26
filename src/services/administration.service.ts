@@ -1,4 +1,5 @@
-import type { City, CityStatus, CompanySettings, Employee, EmployeeStatus, Holiday, Location, PermissionAction, PermissionModule, WorkingDay } from '@/types'
+import type { Banner, City, CityStatus, CompanySettings, Employee, EmployeeStatus, Holiday, Location, PermissionAction, PermissionModule, WorkingDay } from '@/types'
+import { API } from './api'
 import { rule, save } from './store'
 
 export interface CityInput { name: string; code: string; state: string; status: CityStatus; managerId: string; pins: string; notes: string; hubAddress: string; hubLocality: string; hubPin: string; hubPhone: string }
@@ -34,3 +35,8 @@ export async function saveWorkingHours(placeId: string | null, days: WorkingDay[
 export const clearWorkingHours = (placeId: string) => save('DELETE', `/working-hours/${placeId}`)
 export const saveHoliday = (input: Omit<Holiday, 'id'>, id?: string) => (id ? save('PUT', `/holidays/${id}`, input) : save('POST', '/holidays', input))
 export const removeHoliday = (h: Holiday) => save('DELETE', `/holidays/${h.id}`)
+
+export const saveBanner = (input: Omit<Banner, 'id' | 'image'>, id?: string) => save<Banner>(id ? 'PUT' : 'POST', id ? `/banners/${id}` : '/banners', input)
+export const removeBanner = (b: Banner) => save('DELETE', `/banners/${b.id}`)
+export const orderBanners = (ids: string[]) => save('PUT', '/banners/order', { ids })
+export const bannerPicture = { save: (id: string, picture: Blob) => save('POST', `/banners/${id}/picture`, picture), remove: (id: string) => save('DELETE', `/banners/${id}/picture`), url: (image: string) => `${API}/customer/banners/${image}` }

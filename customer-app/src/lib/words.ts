@@ -1,17 +1,12 @@
 /** How the laundry's own steps are told to a customer. */
-import { BedDouble, Footprints, Shirt, Sparkles, WashingMachine, Wind, type LucideIcon } from 'lucide-react'
 import type { Complaint, Event, Order, OrderStatus, Pickup, PickupStatus } from './types'
 
 export type Tone = 'blue' | 'green' | 'amber' | 'red' | 'grey'
-const SERVICES: Record<string, [LucideIcon, string]> = {
-  'Wash & Fold': [WashingMachine, 'Everyday clothes, folded'], 'Wash & Iron': [Shirt, 'Washed and pressed'], 'Dry Clean': [Sparkles, 'Suits, silks, delicates'],
-  'Steam Iron': [Wind, 'Only pressing'], 'Shoe Care': [Footprints, 'Cleaned by hand'], 'Home Linen': [BedDouble, 'Sheets, curtains, towels'],
+const HINTS: Record<string, string> = {
+  'Wash & Fold': 'Everyday clothes, folded', 'Wash & Iron': 'Washed and pressed', 'Dry Clean': 'Suits, silks, delicates',
+  'Steam Iron': 'Only pressing', 'Shoe Care': 'Cleaned by hand', 'Home Linen': 'Sheets, curtains, towels',
 }
-export const serviceIcon = (s: string) => SERVICES[s]?.[0] ?? Shirt
-/** Each service keeps its own colour everywhere in the app. */
-const TINTS: Record<string, string> = { 'Wash & Fold': 'bg-sky-100 text-sky-800', 'Wash & Iron': 'bg-brand-100 text-brand-700', 'Dry Clean': 'bg-violet-100 text-violet-800', 'Steam Iron': 'bg-orange-100 text-orange-800', 'Shoe Care': 'bg-emerald-100 text-emerald-800', 'Home Linen': 'bg-rose-100 text-rose-800' }
-export const serviceTint = (s: string) => TINTS[s] ?? 'bg-brand-100 text-brand-700'
-export const serviceHint = (s: string) => SERVICES[s]?.[1] ?? ''
+export const serviceHint = (s: string) => HINTS[s] ?? ''
 
 export const atHome = (o: Order) => o.fulfilment === 'Home Delivery'
 export function orderState(o: Order): { text: string; tone: Tone } {

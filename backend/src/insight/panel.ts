@@ -10,6 +10,7 @@ import { onlinePayments } from '../finance/online.js'
 import { Db } from '../db/db.js'
 import { INVOICE, INVOICE_SCOPE } from '../finance/shared.js'
 import { CashService } from '../finance/cash.js'
+import { BannersService } from '../org/banners.js'
 import { CompanyService } from '../org/company.js'
 import { COMPLAINT, COMPLAINT_SCOPE } from '../sales/complaints.js'
 import { ORDER_SCOPE } from '../sales/orders.js'
@@ -25,7 +26,7 @@ const named = (id: string) => `COALESCE((SELECT name FROM employees WHERE id = $
 
 @Injectable()
 export class PanelService {
-  constructor(@Inject(Db) private readonly db: Db, @Inject(CompanyService) private readonly company: CompanyService, @Inject(CashService) private readonly cash: CashService) {}
+  constructor(@Inject(Db) private readonly db: Db, @Inject(CompanyService) private readonly company: CompanyService, @Inject(BannersService) private readonly banners: BannersService, @Inject(CashService) private readonly cash: CashService) {}
 
   async data(me: Me) {
     const scope = scopeOf(me), rider = isRiderOnly(me), db = this.db
@@ -50,6 +51,7 @@ export class PanelService {
       workingDays: hours.then((h) => h.company as Row[]),
       placeHours: hours.then((h) => h.places as Row[]),
       holidays: db.many('SELECT id, name, date, kind, COALESCE(city_id, location_id) AS "placeId", reason FROM holidays ORDER BY date'),
+      banners: can(me, 'Company settings', 'view') ? this.banners.list() as unknown as Promise<Row[]> : Promise.resolve([]),
       company: this.company.company().then((c) => (c ? [can(me, 'Company settings', 'view') ? c : { id: 'company', legalName: c.legalName, brandName: c.brandName, supportPhone: c.supportPhone, supportEmail: c.supportEmail, expenseApprovalLimit: null, discountApprovalLimitPct: null, cgstRate: null, sgstRate: null, pickupChargePolicy: '', showItemPrices: true, promiseDays: null, gstin: '', registeredState: '', address: '', invoicePrefix: '', creditNotePrefix: '' }] : [])),
 
       // With the Customers permission: every profile, because one profile works across every city. Otherwise only the people in this person's own work.

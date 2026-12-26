@@ -1,11 +1,9 @@
 /** Garments from intake up to the QR label: counting, photos, inspection and holds. */
-import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
-import { Body, Controller, Get, Header, HttpCode, Inject, Injectable, NotFoundException, Param, Post, Put, StreamableFile } from '@nestjs/common'
+import { Body, Controller, Get, Header, HttpCode, Inject, Injectable, NotFoundException, Param, Post, Put } from '@nestjs/common'
 import { z } from 'zod'
 import { Can, CurrentUser, atPlace, scopeOf, type Me } from '../common/access.js'
 import { Valid, rule } from '../common/http.js'
+import { dropImage, photoFile, storeImage } from '../common/images.js'
 import { Db, type Sql } from '../db/db.js'
 import { text } from '../org/places.js'
 import { ORDER_SCOPE, OrdersService, PRODUCTION_STARTED, type Order } from './orders.js'
@@ -18,16 +16,6 @@ export interface Garment { standardStage: string; sectionId: string | null; batc
 /** `stage` shows the custom section's name when the garment is in one; `standardStage` is the stage it counts as. */
 export const GARMENT = `SELECT g.id, g.number, g.code, g.order_id AS "orderId", g.hub_id AS "hubId", g.city_id AS "cityId", g.type, g.colour, g.service, g.weight_kg AS "weightKg", COALESCE((SELECT s.name FROM production_sections s WHERE s.id = g.section_id), g.stage) AS stage, g.stage AS "standardStage", g.section_id AS "sectionId", g.batch_id AS "batchId", g.qc_status AS "qcStatus", g.qc_attempts AS "qcAttempts", g.qc_reason AS "qcReason", g.pack_scanned AS "packScanned", g.qr_prints AS "qrPrints", g.stage_since AS "stageSince", g.condition, g.care_restriction AS "careRestriction", g.hold_reason AS "holdReason", g.inspected,
   ARRAY(SELECT p.id FROM garment_photos p WHERE p.garment_id = g.id ORDER BY p.created_at, p.id) AS photos FROM garments g`
-/** The file's own first bytes decide its type. What the sender claims is not trusted. */
-const imageType = (b: Buffer) => (b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) ? 'jpeg' : b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? 'png' : b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' ? 'webp' : null)
-const folder = () => resolve(process.env.UPLOAD_DIR || 'uploads')
-
-export async function photoFile(p: { file: string; mime: string } | undefined) {
-  const data = p && (await readFile(join(folder(), p.file)).catch(() => undefined))
-  if (!p || !data) throw new NotFoundException('Photo not found.')
-  return new StreamableFile(data, { type: p.mime })
-}
-
 @Injectable()
 export class InspectionService {
   constructor(@Inject(Db) private readonly db: Db, @Inject(OrdersService) private readonly orders: OrdersService) {}
@@ -76,19 +64,15 @@ export class InspectionService {
     })
   }
   async addPhoto(me: Me, id: string, body: unknown) {
-    const type = Buffer.isBuffer(body) ? imageType(body) : null
-    rule(type, 'Send a JPEG, PNG or WebP photo.')
-    const file = `${randomUUID()}.${type === 'jpeg' ? 'jpg' : type}`, path = join(folder(), file)
-    await mkdir(folder(), { recursive: true })
-    await writeFile(path, body as Buffer, { flag: 'wx' })
+    const { file, mime } = await storeImage(body)
     try {
       return await this.change(me, id, async (sql, g, o) => {
         rule(!g.code && !o.closedAt, 'Condition photos are taken before the QR label is issued.')
         rule(g.photos.length < 10, 'A garment can have up to 10 photos.')
-        await sql.many('INSERT INTO garment_photos (garment_id, file, mime, taken_by) VALUES ($1, $2, $3, $4)', [id, file, `image/${type}`, me.name])
+        await sql.many('INSERT INTO garment_photos (garment_id, file, mime, taken_by) VALUES ($1, $2, $3, $4)', [id, file, mime, me.name])
         return this.one(sql, id)
       })
-    } catch (e) { await rm(path, { force: true }); throw e }
+    } catch (e) { await dropImage(file); throw e }
   }
   async photo(me: Me, id: string, photoId: string) {
     const p = await this.db.one<{ file: string; mime: string }>(`SELECT p.file, p.mime FROM garment_photos p JOIN garments g ON g.id = p.garment_id JOIN orders o ON o.id = g.order_id WHERE ${ORDER_SCOPE} AND p.id = $4 AND g.id = $5`, [...scopeOf(me), photoId, id])

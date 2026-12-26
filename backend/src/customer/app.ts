@@ -5,6 +5,7 @@ import { decrypt } from '../auth/crypto.js'
 import { CurrentCustomer, ForCustomer, Public, asMe, type Customer } from '../common/access.js'
 import { audit } from '../common/audit.js'
 import { Valid, page, paged, rule } from '../common/http.js'
+import { photoFile } from '../common/images.js'
 import { webPushKey } from '../common/webpush.js'
 import { Db } from '../db/db.js'
 import { InvoicesService } from '../finance/invoices.js'
@@ -12,10 +13,10 @@ import { OnlineService, onlinePayments } from '../finance/online.js'
 import type { InvoicePdf } from '../finance/pdf.js'
 import { INVOICE } from '../finance/shared.js'
 import { browser, pushDevice, saveBrowser, saveDevice } from '../insight/notifications.js'
+import { BannersService } from '../org/banners.js'
 import { phone, pin, text } from '../org/places.js'
 import { CustomersService, address, email, type AddressInput } from '../sales/customers.js'
 import { ComplaintsService, complaint, message } from '../sales/complaints.js'
-import { photoFile } from '../sales/inspection.js'
 import { OrdersService } from '../sales/orders.js'
 import { PickupsService, ownPickup } from '../sales/pickups.js'
 import { QuotationsService } from '../sales/quotations.js'
@@ -39,7 +40,7 @@ const ORDER = `SELECT o.id, o.code, ${STATUS} AS status, o.services, o.garment_c
 
 @Injectable()
 export class CustomerAppService {
-  constructor(@Inject(Db) private readonly db: Db, @Inject(CustomersService) private readonly customers: CustomersService, @Inject(PickupsService) private readonly pickupsOf: PickupsService, @Inject(OrdersService) private readonly ordersOf: OrdersService, @Inject(QuotationsService) private readonly quotations: QuotationsService, @Inject(InvoicesService) private readonly invoicesOf: InvoicesService, @Inject(OnlineService) private readonly online: OnlineService, @Inject(ComplaintsService) readonly complaints: ComplaintsService) {}
+  constructor(@Inject(Db) private readonly db: Db, @Inject(CustomersService) private readonly customers: CustomersService, @Inject(PickupsService) private readonly pickupsOf: PickupsService, @Inject(OrdersService) private readonly ordersOf: OrdersService, @Inject(QuotationsService) private readonly quotations: QuotationsService, @Inject(InvoicesService) private readonly invoicesOf: InvoicesService, @Inject(OnlineService) private readonly online: OnlineService, @Inject(ComplaintsService) readonly complaints: ComplaintsService, @Inject(BannersService) readonly banners: BannersService) {}
   /** Stops a change to a record of someone else. */
   private async own(from: string, c: Customer, id: string) {
     if (!(await this.db.one(`SELECT 1 FROM ${from} AND x.id = $2`, [c.id, id]))) throw new NotFoundException('Not found.')
@@ -137,6 +138,11 @@ export class CustomerAppController {
   constructor(@Inject(CustomerAppService) private readonly app: CustomerAppService) {}
   @Public() @Get('about')
   about() { return this.app.about() }
+  @Get('banners')
+  banners(@CurrentCustomer() c: Customer) { return this.app.banners.shownTo(c.id) }
+  /** A new picture has a new name, so a kept one is never out of date. */
+  @Public() @Get('banners/:file') @Header('Cache-Control', 'public, max-age=31536000, immutable') @Header('X-Content-Type-Options', 'nosniff')
+  picture(@Param('file') file: string) { return this.app.banners.picture(file) }
   @Get('me')
   me(@CurrentCustomer() c: Customer) { return this.app.me(c) }
   @Put('me')

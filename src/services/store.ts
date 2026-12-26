@@ -8,7 +8,7 @@ import { load } from './session'
 
 export { RuleError, rule } from './api'
 
-const KEYS = ['cities', 'locations', 'employees', 'rolePolicies', 'workingDays', 'placeHours', 'holidays', 'company', 'customers', 'addresses', 'enquiries', 'complaints', 'pickups', 'orders', 'quotations', 'garments', 'bags', 'transfers', 'machines', 'customStages', 'batches', 'deliveries', 'invoices', 'payments', 'prepaidTxns', 'expenses', 'refunds', 'creditNotes', 'cashClosings', 'items', 'stock', 'suppliers', 'purchaseOrders', 'goodsReceipts', 'stockTransfers', 'stockMovements', 'notifications', 'notificationRules', 'auditLogs', 'sessions', 'loginEvents', 'slaRules', 'workItems'] as const satisfies readonly CollectionKey[]
+const KEYS = ['cities', 'locations', 'employees', 'rolePolicies', 'workingDays', 'placeHours', 'holidays', 'banners', 'company', 'customers', 'addresses', 'enquiries', 'complaints', 'pickups', 'orders', 'quotations', 'garments', 'bags', 'transfers', 'machines', 'customStages', 'batches', 'deliveries', 'invoices', 'payments', 'prepaidTxns', 'expenses', 'refunds', 'creditNotes', 'cashClosings', 'items', 'stock', 'suppliers', 'purchaseOrders', 'goodsReceipts', 'stockTransfers', 'stockMovements', 'notifications', 'notificationRules', 'auditLogs', 'sessions', 'loginEvents', 'slaRules', 'workItems'] as const satisfies readonly CollectionKey[]
 const empty = () => Object.fromEntries(KEYS.map((k) => [k, []])) as unknown as Dataset
 
 let state = empty()

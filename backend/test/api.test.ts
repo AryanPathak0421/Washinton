@@ -27,7 +27,7 @@ let ownerSecret = '', usedStep = 0
 before(async () => {
   db = new Db(url)
   await db.many('DROP SCHEMA public CASCADE'); await db.many('CREATE SCHEMA public')
-  assert.deepEqual(await migrate(db), ['001_foundation.sql', '002_customers_orders.sql', '003_production_delivery.sql', '004_billing.sql', '005_stock_notifications_reports.sql', '006_customer_app.sql', '007_customer_requests.sql', '008_promised_date.sql'])
+  assert.deepEqual(await migrate(db), ['001_foundation.sql', '002_customers_orders.sql', '003_production_delivery.sql', '004_billing.sql', '005_stock_notifications_reports.sql', '006_customer_app.sql', '007_customer_requests.sql', '008_promised_date.sql', '009_banners.sql', '010_banner_places.sql'])
   assert.deepEqual(await migrate(db), [])
   assert.equal(await seed(db, PASSWORD), true)
   assert.equal(await seed(db, PASSWORD), false)

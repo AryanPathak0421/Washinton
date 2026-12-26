@@ -24,6 +24,7 @@ import { ReportsController, ReportsService } from './insight/reports.js'
 import { WorkController, WorkService } from './insight/work.js'
 import { DeliveriesController, DeliveriesService } from './logistics/deliveries.js'
 import { TransfersController, TransfersService } from './logistics/transfers.js'
+import { BannersController, BannersService } from './org/banners.js'
 import { CompanyController, CompanyService } from './org/company.js'
 import { EmployeesController, EmployeesService } from './org/employees.js'
 import { PlacesController, PlacesService } from './org/places.js'
@@ -51,8 +52,8 @@ class HealthController {
 }
 
 @Module({
-  controllers: [HealthController, CustomerAuthController, CustomerAppController, LinksController, OnlineController, BackupsController, AuthController, PlacesController, EmployeesController, CompanyController, CustomersController, EnquiriesController, ComplaintsController, PickupsController, OrdersController, InspectionController, QuotationsController, MachinesController, FloorController, BatchesController, TransfersController, DeliveriesController, InvoicesController, CreditsController, CashController, InventoryController, PurchasingController, NotificationsController, WorkController, ReportsController, ExportsController, PanelController],
-  providers: [{ provide: Db, useFactory: () => new Db() }, AuthService, CustomerAuthService, CustomerAppService, LinksService, OnlineService, Jobs, PlacesService, EmployeesService, CompanyService, CustomersService, EnquiriesService, ComplaintsService, OrdersService, PickupsService, InspectionService, QuotationsService, MachinesService, FloorService, BatchesService, TransfersService, DeliveriesService, InvoicesService, CreditsService, CashService, InventoryService, PurchasingService, NotificationsService, Outbox, WorkService, ReportsService, PanelService, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ErrorFilter }],
+  controllers: [HealthController, CustomerAuthController, CustomerAppController, LinksController, OnlineController, BackupsController, AuthController, PlacesController, EmployeesController, CompanyController, BannersController, CustomersController, EnquiriesController, ComplaintsController, PickupsController, OrdersController, InspectionController, QuotationsController, MachinesController, FloorController, BatchesController, TransfersController, DeliveriesController, InvoicesController, CreditsController, CashController, InventoryController, PurchasingController, NotificationsController, WorkController, ReportsController, ExportsController, PanelController],
+  providers: [{ provide: Db, useFactory: () => new Db() }, AuthService, CustomerAuthService, CustomerAppService, LinksService, OnlineService, Jobs, PlacesService, EmployeesService, CompanyService, BannersService, CustomersService, EnquiriesService, ComplaintsService, OrdersService, PickupsService, InspectionService, QuotationsService, MachinesService, FloorService, BatchesService, TransfersService, DeliveriesService, InvoicesService, CreditsService, CashService, InventoryService, PurchasingService, NotificationsService, Outbox, WorkService, ReportsService, PanelService, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ErrorFilter }],
 })
 class AppModule {}
 

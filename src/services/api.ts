@@ -1,5 +1,6 @@
 /** The only place that talks to the backend. The sign-in token is kept here and sent with every request. */
 const BASE: string = import.meta.env.VITE_API_URL ?? '/api', KEY = 'washinton.token'
+export const API = BASE
 
 /** An action the server refused, or that could not reach it. The message is shown to the user as it is. */
 export class RuleError extends Error {}

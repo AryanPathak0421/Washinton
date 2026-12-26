@@ -93,6 +93,8 @@ export interface Holiday {
   reason: string
 }
 
+/** A banner on the first screen of the customer app. `image` is a file name; `opens` is a screen, or empty. */
+export interface Banner { id: string; title: string; body: string; button: string; colour: 'Blue' | 'Mint' | 'Amber' | 'Violet'; place: 'Top' | 'Spotlight'; tint: string | null; image: string | null; showText: boolean; opens: string; cityId: string | null; startsOn: string | null; endsOn: string | null; active: boolean }
 export interface CompanySettings {
   id: string
   legalName: string

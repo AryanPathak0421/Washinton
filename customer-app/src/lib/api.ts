@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 
 const BASE: string = import.meta.env.VITE_API_URL ?? '/api', KEY = 'washinton.customer.token'
+export const API = BASE
 /** A refusal or a lost connection. The message is written for the customer. */
 export class ApiError extends Error {
   constructor(message: string, readonly status = 0, readonly fields: Record<string, string> = {}) { super(message) }

@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useId, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { Button, Checkbox, Field, Input, Notice, Select, Textarea, type Option } from '@/components/ui/primitives'
@@ -22,6 +22,7 @@ export interface FieldDef {
   show?: (v: FormValues) => boolean
   min?: number
   max?: number
+  maxLength?: number
   step?: number
   disabled?: boolean
   autoComplete?: string
@@ -55,13 +56,14 @@ export function buildSchema(fields: FieldDef[]) {
 }
 
 interface FormProps { fields: FieldDef[]; defaults?: FormValues; onSubmit: (v: FormValues) => unknown; onBusy?: (busy: boolean) => void; formId?: string; children?: ReactNode; onChangeValues?: (v: FormValues) => void; columns?: 1 | 2 }
-export function EntityForm({ fields, defaults, onSubmit, onBusy, formId, children, columns = 2 }: FormProps) {
+export function EntityForm({ fields, defaults, onSubmit, onBusy, formId, children, onChangeValues, columns = 2 }: FormProps) {
   const uid = useId()
   const schema = useMemo(() => buildSchema(fields), [fields])
   const initial = useMemo(() => Object.fromEntries(fields.map((f) => [f.name, defaults?.[f.name] ?? (f.type === 'multi' ? [] : f.type === 'checkbox' ? false : '')])), []) // eslint-disable-line react-hooks/exhaustive-deps
   const { register, handleSubmit, watch, control, formState: { errors } } = useForm<FormValues>({ defaultValues: { ...defaults, ...initial }, resolver: zodResolver(schema) })
   const [failure, setFailure] = useState('')
-  const values = watch()
+  const values = watch(), now = JSON.stringify(values)
+  useEffect(() => { onChangeValues?.(JSON.parse(now) as FormValues) }, [now]) // eslint-disable-line react-hooks/exhaustive-deps
   const [busy, setBusy] = useState(false)
   const submit = handleSubmit(async (v) => {
     if (busy) return
@@ -79,7 +81,7 @@ export function EntityForm({ fields, defaults, onSubmit, onBusy, formId, childre
           const help = typeof f.help === 'function' ? f.help(values) : f.help
           const options = typeof f.options === 'function' ? f.options(values) : (f.options ?? [])
           const wide = f.wide || f.type === 'textarea' || f.type === 'multi' ? 'sm:col-span-2' : undefined
-          const common = { id, disabled: f.disabled, 'aria-invalid': !!error, placeholder: f.placeholder, autoComplete: f.autoComplete }
+          const common = { id, disabled: f.disabled, 'aria-invalid': !!error, placeholder: f.placeholder, autoComplete: f.autoComplete, ...(f.maxLength && { maxLength: f.maxLength }) }
           if (f.type === 'checkbox') return <div key={f.name} className={wide}><Checkbox label={<>{f.label}{help && <span className="block text-xs text-ink-mute">{help}</span>}</>} disabled={f.disabled} {...register(f.name)} />{error && <p className="text-xs text-red-700">{error}</p>}</div>
           return (
             <Field key={f.name} htmlFor={id} label={f.label} required={f.required} error={error} help={help} className={wide}>
