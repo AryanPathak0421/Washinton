@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { hasPermission, useSession } from '@/services/session'
-import { db, subscribe } from '@/services/store'
+import { call } from '@/services/api'
+import { load, useSession } from '@/services/session'
+import { db, isSaving, subscribe } from '@/services/store'
 import { PRODUCTION_STAGES, type CollectionKey, type Collections, type CustomStage, type Holiday, type PermissionAction, type PermissionModule } from '@/types'
 
 export function useCollection<K extends CollectionKey>(key: K): Collections[K][] {
@@ -11,15 +12,23 @@ export function useRecord<K extends CollectionKey>(key: K, id: string | null | u
   return useMemo(() => (rows as { id: string }[]).find((r) => r.id === id) as Collections[K] | undefined, [rows, id])
 }
 
+/** True while a change is on its way to the server. */
+export const useSaving = () => useSyncExternalStore(subscribe, isSaving)
+
 export function useCurrentEmployee() {
   const { employeeId } = useSession()
   return useRecord('employees', employeeId)!
 }
+/** Where counter cash goes. Only people without a fixed location have to choose, so the list is empty for the others. */
+export function useCashPlaces() {
+  const me = useCurrentEmployee(), rows = useScoped('locations')
+  return me.locationId ? [] : rows.filter((l) => l.status === 'Active').map((l) => ({ value: l.id, label: l.name }))
+}
+/** City Managers and the Owner. */
+export const useIsManager = () => useCurrentEmployee().roles.some((r) => r === 'Owner / Director' || r === 'City Manager')
 export function useCan() {
-  const employee = useCurrentEmployee()
-  const policies = useCollection('rolePolicies')
-  // policies is a dependency so the UI reacts when the matrix changes.
-  return useCallback((module: PermissionModule, action: PermissionAction = 'view') => hasPermission(employee, module, action), [employee, policies]) // eslint-disable-line react-hooks/exhaustive-deps
+  const { permissions } = useSession()
+  return useCallback((module: PermissionModule, action: PermissionAction = 'view') => !!permissions[module]?.includes(action), [permissions])
 }
 
 /** The city / location chosen in the top bar, with a matcher for any record shape. */
@@ -49,10 +58,10 @@ export function useScoped<K extends CollectionKey>(key: K): Collections[K][] {
 }
 
 export const isRiderOnly = (e: { roles: string[] }) => e.roles.length === 1 && e.roles[0] === 'Rider'
-/** Staff alerts for the signed-in person. The Owner sees every alert. */
+/** Staff alerts for the signed-in person. */
 export function useMyNotifications() {
-  const me = useCurrentEmployee(), rows = useCollection('notifications')
-  return useMemo(() => rows.filter((n) => n.audience === 'Staff' && (me.roles.includes('Owner / Director') || n.recipient === me.name)), [rows, me])
+  const rows = useCollection('notifications')
+  return useMemo(() => rows.filter((n) => n.mine), [rows])
 }
 
 /** id → record lookup for joining display names in tables. */
@@ -62,6 +71,11 @@ export function useLookup<K extends CollectionKey>(key: K) {
     const map = new Map((rows as { id: string }[]).map((r) => [r.id, r as Collections[K]]))
     return (id: string | null | undefined) => (id ? map.get(id) : undefined)
   }, [rows])
+}
+/** Addresses still in use. Removed ones stay only for the names on older records. */
+export function useAddresses() {
+  const rows = useCollection('addresses')
+  return useMemo(() => rows.filter((a) => !a.removed), [rows])
 }
 /** Name for any place a record can point at: Hub, Spoke, Central Stores or a customer address. */
 export function usePlaceName() {
@@ -105,15 +119,14 @@ export function useScheduleWarning() {
   }
 }
 
-/** Re-renders on the configured KPI interval (never longer than 60 s). */
+/** The time, once a minute. The data itself is loaded again at the same pace. */
 export function useNow() {
-  const seconds = Number(useRecord('systemSettings', 'refresh')?.value ?? 60)
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), Math.min(60, seconds) * 1000)
+    const t = setInterval(() => setNow(Date.now()), 60_000)
     return () => clearInterval(t)
-  }, [seconds])
-  return { now, refresh: () => setNow(Date.now()) }
+  }, [])
+  return { now, refresh: () => { setNow(Date.now()); void load().catch(() => {}) } }
 }
 
 export function useMediaQuery(query: string) {
@@ -121,4 +134,11 @@ export function useMediaQuery(query: string) {
     useCallback((cb) => { const m = window.matchMedia(query); m.addEventListener('change', cb); return () => m.removeEventListener('change', cb) }, [query]),
     () => window.matchMedia(query).matches,
   )
+}
+/** Data for one screen that is not part of the panel's shared data. */
+export function useServer<T>(path: string) {
+  const [data, setData] = useState<T | null>(null), [error, setError] = useState('')
+  const reload = useCallback(() => call<T>('GET', path).then((v) => { setData(v); setError('') }, (e: Error) => setError(e.message)), [path])
+  useEffect(() => { void reload() }, [reload])
+  return { data, error, load: reload }
 }

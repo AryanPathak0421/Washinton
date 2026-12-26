@@ -1,0 +1,18 @@
+import { MapPin, Navigation, Phone } from 'lucide-react'
+import { Button, Card } from './ui'
+import { tel } from '@/lib/format'
+import type { Address, Place } from '@/lib/types'
+
+/** Where to go, with directions and a call under the thumb. */
+export function Where({ label, name, address, phone, point }: { label: string; name: string; address: string; phone?: string; point?: Pick<Address, 'lat' | 'lng'> }) {
+  const to = point?.lat != null ? `${point.lat},${point.lng}` : address
+  return (
+    <Card>
+      <p className="text-sm text-ink-mute">{label}</p><p className="text-xl font-bold">{name}</p>
+      <p className="mt-1 flex items-start gap-2 text-ink-soft"><MapPin className="mt-0.5 size-4.5 shrink-0 text-brand-600" aria-hidden />{address}</p>
+      <div className="mt-4 flex gap-3 *:flex-1"><Button look="plain" icon={Navigation} href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(to)}`}>Directions</Button>{phone && <Button look="plain" icon={Phone} href={tel(phone)}>Call</Button>}</div>
+    </Card>
+  )
+}
+export const addressLine = (a: Pick<Address, 'line' | 'locality' | 'pin'>) => `${a.line}, ${a.locality} ${a.pin}`
+export const PlaceCard = ({ label, place }: { label: string; place?: Place }) => (place ? <Where label={label} name={place.name} address={`${place.address}, ${place.locality} ${place.pin}`} phone={place.phone} /> : null)

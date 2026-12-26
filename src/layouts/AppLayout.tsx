@@ -1,7 +1,7 @@
-import { Bell, Check, ChevronDown, LogOut, MapPin, Menu as MenuIcon, PanelLeft, Settings, UserRound } from 'lucide-react'
+import { Bell, ChevronDown, LogOut, MapPin, Menu as MenuIcon, PanelLeft, Settings, UserRound } from 'lucide-react'
 import { Suspense, useEffect, useRef, useState } from 'react'
-import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Menu, MenuItem } from '@/components/ui/overlay'
+import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Menu, MenuItem, useFeedback } from '@/components/ui/overlay'
 import { Avatar, Button, EmptyState, IconButton, Select, Spinner } from '@/components/ui/primitives'
 import { useCan, useCollection, useCurrentEmployee, useMyNotifications, useScope } from '@/hooks/useData'
 import { ALL_ITEMS } from '@/routes/navigation'
@@ -26,17 +26,17 @@ function ScopeSelectors({ stacked }: { stacked?: boolean }) {
   )
 }
 function Notifications() {
-  const list = useMyNotifications()
+  const list = useMyNotifications(), { attempt } = useFeedback()
   const unread = list.filter((n) => !n.read).length
   const navigate = useNavigate()
   return (
     <Menu label="Notifications" width="w-88" trigger={({ open, toggle }) => <div className="relative"><IconButton icon={Bell} label={`Notifications, ${unread} unread`} aria-expanded={open} onClick={toggle} />{unread > 0 && <span className="tnum pointer-events-none absolute top-1 right-0.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] leading-4 font-semibold text-white">{unread}</span>}</div>}>
       {(close) => (
         <>
-          <div className="flex items-center justify-between px-2.5 py-1.5"><p className="font-semibold">Notifications</p>{unread > 0 && <button type="button" className="text-[13px] font-medium text-brand-700 hover:underline" onClick={() => markAllRead(list.map((n) => n.id))}>Mark all read</button>}</div>
+          <div className="flex items-center justify-between px-2.5 py-1.5"><p className="font-semibold">Notifications</p>{unread > 0 && <button type="button" className="text-[13px] font-medium text-brand-700 hover:underline" onClick={() => void attempt(() => markAllRead())}>Mark all read</button>}</div>
           <div className="scroll-slim max-h-96 overflow-y-auto">
             {!list.length && <p className="px-2.5 py-8 text-center text-ink-mute">No notifications</p>}
-            {list.slice(0, 6).map((n) => <MenuItem key={n.id} onClick={() => { markRead(n.id); navigate(n.link); close() }}><span className={`mt-1.5 size-2 shrink-0 self-start rounded-full ${n.read ? 'bg-line-strong' : 'bg-brand-600'}`} /><span className="min-w-0"><span className="block font-medium">{n.title}</span><span className="block text-[13px] text-ink-mute">{n.body}</span><span className="text-xs text-ink-mute">{ago(n.at)}</span></span></MenuItem>)}
+            {list.slice(0, 6).map((n) => <MenuItem key={n.id} onClick={() => { if (!n.read) void attempt(() => markRead(n.id)); navigate(n.link); close() }}><span className={`mt-1.5 size-2 shrink-0 self-start rounded-full ${n.read ? 'bg-line-strong' : 'bg-brand-600'}`} /><span className="min-w-0"><span className="block font-medium">{n.title}</span><span className="block text-[13px] text-ink-mute">{n.body}</span><span className="text-xs text-ink-mute">{ago(n.at)}</span></span></MenuItem>)}
           </div>
           <div className="mt-1 border-t pt-1.5"><Button variant="ghost" className="w-full" onClick={() => { navigate('/notifications'); close() }}>Open notification centre</Button></div>
         </>
@@ -47,8 +47,6 @@ function Notifications() {
 function Profile() {
   const me = useCurrentEmployee()
   const navigate = useNavigate()
-  const employees = useCollection('employees')
-  const personas = ['e1', 'e2', 'e5', 'e8', 'e10', 'e11'].map((id) => employees.find((e) => e.id === id)!)
   return (
     <Menu label="Account" width="w-72" trigger={({ open, toggle }) => (
       <button type="button" aria-expanded={open} aria-label="Account menu" onClick={toggle} className="flex min-h-10 items-center gap-2 rounded-lg p-1 hover:bg-brand-50"><Avatar name={me.name} /><span className="text-left leading-tight max-xl:hidden"><span className="block max-w-32 truncate text-[13px] font-medium">{me.name}</span><span className="block text-xs text-ink-mute">{me.roles[0]}</span></span><ChevronDown className="size-4 text-ink-mute max-xl:hidden" aria-hidden /></button>
@@ -57,12 +55,9 @@ function Profile() {
         <>
           <div className="px-2.5 py-2"><p className="font-semibold">{me.name}</p><p className="text-[13px] text-ink-mute">{me.email}</p></div>
           <MenuItem onClick={() => { navigate('/account'); close() }}><UserRound className="size-4" aria-hidden />My profile</MenuItem>
-          <MenuItem onClick={() => { navigate('/account?tab=settings'); close() }}><Settings className="size-4" aria-hidden />Account settings</MenuItem>
+          <MenuItem onClick={() => { navigate('/account?tab=settings'); close() }}><Settings className="size-4" aria-hidden />Change password</MenuItem>
           <div className="my-1.5 border-t" />
-          <p className="px-2.5 pt-1 pb-1 text-xs text-ink-mute">Preview the demo as another role</p>
-          {personas.map((p) => <MenuItem key={p.id} selected={p.id === me.id} onClick={() => { sessionStore.actAs(p); navigate('/'); close() }}><span className="flex-1">{p.roles[0]}</span>{p.id === me.id && <Check className="size-4" aria-hidden />}</MenuItem>)}
-          <div className="my-1.5 border-t" />
-          <MenuItem onClick={() => { navigate('/login'); close() }}><LogOut className="size-4" aria-hidden />Sign out</MenuItem>
+          <MenuItem onClick={() => void sessionStore.signOut()}><LogOut className="size-4" aria-hidden />Sign out</MenuItem>
         </>
       )}
     </Menu>
@@ -105,7 +100,6 @@ export function AppLayout() {
             <Suspense fallback={<Spinner />}>
               {item?.path === '/' && !can('Dashboard') ? <Navigate to={home} replace /> : item && !can(item.module) ? <div className="rounded-xl border bg-white"><EmptyState title={`Your role cannot open ${item.label.toLowerCase()}`} action={<Button to={home}>Go to my start page</Button>}>Access follows the permission matrix. Ask the Owner if you need this screen.</EmptyState></div> : <ErrorBoundary key={pathname}><Outlet /></ErrorBoundary>}
             </Suspense>
-            <p className="mt-8 text-center text-xs text-ink-mute lg:hidden">Demonstration data. <Link to="/reports/exports" className="sr-only">Exports</Link></p>
           </div>
         </main>
       </div>

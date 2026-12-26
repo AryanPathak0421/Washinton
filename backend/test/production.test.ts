@@ -1,0 +1,210 @@
+/** From the QR label to the customer's door, through the real API. */
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { B2B, IRON, approve, call, db, inspect, labelled, later, move, ok, order, pack, refused, someone, start, stop, toQc, walkIn, who } from './support.js'
+
+let owner: string, manager: string, tvm: string, care: string, hub: string, spoke: string, production: string, rider: string, rider2: string
+before(async () => { await start(); ({ owner, manager, tvm, care, hub, spoke, production, rider, rider2 } = who) })
+after(stop)
+
+const garment = (id: string) => ok('GET', `/garments/${id}`, owner)
+/** Issues the order's invoice and takes the whole amount by UPI. */
+async function paid(id: string) { const at = `/invoices/${(await order(id)).invoice.id}`, v = await ok('POST', `${at}/issue`, hub); await ok('POST', `${at}/payments`, hub, { splits: [{ method: 'UPI', amount: v.due, ref: 'T1' }] }) }
+const deliveryOf = async (id: string) => (await db.one<{ id: string; status: string }>('SELECT id, status FROM deliveries WHERE order_id = $1', [id]))
+const home = (c: any) => ({ deliveryAddressId: c.addresses[0].id })
+
+test('new routes need sign-in, the right role and the right place', async () => {
+  for (const p of ['/garments', '/batches', '/machines', '/production/summary', '/production/sections', '/transfers', '/deliveries', '/riders']) assert.equal((await call('GET', p)).status, 401, p)
+  for (const p of ['/garments', '/batches', '/machines']) await refused(403, 'GET', p, rider)
+  await refused(403, 'GET', '/batches', spoke)
+  const o = await labelled()
+  await refused(404, 'GET', `/garments/${o.ids[0]}`, tvm); await refused(404, 'POST', '/production/move', tvm, move(o.ids, 'Sorting'))
+  assert.ok((await ok('GET', '/machines', manager)).every((m: any) => m.cityId === 'koc'))
+  assert.equal((await ok('GET', '/machines', manager)).find((m: any) => m.code === 'KOC-W1').status, 'Running')
+})
+test('labels need an approval, are issued once, and skip held garments', async () => {
+  const o = await ok('POST', '/orders/walk-in', hub, walkIn(await someone(), { garmentCount: 3 })), at = `/orders/${o.id}/labels`
+  const [first] = await ok('GET', `/orders/${o.id}/garments`, hub)
+  await ok('POST', `/garments/${first.id}/hold`, hub, { reason: 'Ask about a tear' })
+  await inspect(o.id)
+  await refused(422, 'POST', at, hub, undefined, /not approved/)
+  await approve(o.id, 2)
+  const both = await Promise.all([1, 2].map(() => call('POST', at, hub)))
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 422])
+  const list = await ok('GET', `/orders/${o.id}/garments`, hub)
+  assert.deepEqual(list.map((g: any) => [g.code, g.stage]), [[null, 'Held'], [`G-${o.number}-02`, 'Sorting'], [`G-${o.number}-03`, 'Sorting']])
+  assert.equal((await order(o.id)).stage, 'In Production')
+  await refused(422, 'POST', `/garments/${list[1].id}/hold`, hub, { reason: 'Late' })
+  const again = await ok('POST', `/garments/${list[1].id}/reprint`, hub)
+  assert.deepEqual([again.code, again.qrPrints], [list[1].code, 2])
+  assert.equal((await ok('POST', `/orders/${o.id}/cancel`, hub, { reason: 'Changed mind' })).cancelled, false)
+})
+test('a wash batch respects the machine, its weight and the care labels', async () => {
+  const o = await labelled({ garment: { weightKg: 6 } }), cold = await labelled({ garment: { careRestriction: 'Cold wash only' } }), dry = await labelled({ garment: { careRestriction: 'Dry clean only' } })
+  const m = Object.fromEntries((await ok('GET', '/machines', owner)).map((x: any) => [x.code, x.id])), make = (garmentIds: string[], programme = 'Normal 40°', machine = 'KOC-W2') => ({ garmentIds, programme, machineId: m[machine] })
+  await refused(422, 'POST', '/production/move', production, move(o.ids, 'Sorting'), /wash batch/)
+  await refused(422, 'POST', '/batches', production, make(cold.ids), /Cold wash only/)
+  await refused(422, 'POST', '/batches', production, make(dry.ids, 'Delicate 30°'), /Dry clean only/)
+  await refused(422, 'POST', '/batches', production, make(o.ids, 'Dry clean'), /cannot run/)
+  await refused(422, 'POST', '/batches', production, make([...o.ids, ...dry.ids], 'Dry clean', 'KOC-DC1'), /takes up to 12 kg/)
+  await refused(422, 'POST', '/batches', production, make(o.ids, 'Normal 40°', 'TVM-W1'), /this Hub/)
+  const both = await Promise.all([1, 2].map(() => call('POST', '/batches', production, make(o.ids))))
+  assert.deepEqual(both.map((r) => r.status).sort(), [201, 422], 'a garment is in one batch only')
+  const b = both.find((r) => r.status === 201)!.body, b2 = await ok('POST', '/batches', production, make(cold.ids, 'Delicate 30°'))
+  assert.match(b.code, /^WB-KOC-\d+$/); assert.equal(b.weightKg, 12)
+  const starts = await Promise.all([b, b2].map((x) => call('POST', `/batches/${x.id}/start`, production)))
+  assert.deepEqual(starts.map((r) => r.status).sort(), [200, 422], 'a machine runs one batch at a time')
+  const [run, wait] = starts[0]!.status === 200 ? [b, b2] : [b2, b]
+  await refused(422, 'POST', `/batches/${run.id}/cancel`, production)
+  await refused(422, 'PUT', `/machines/${m['KOC-W2']}`, manager, { code: 'KOC-W2', name: 'Washer 2', type: 'Washer', hubId: 'koc-hub', capacityKg: 15, maintenance: true }, /uses this machine/)
+  assert.equal((await garment(run.garmentIds[0])).stage, 'Washing')
+  await ok('POST', `/batches/${run.id}/complete`, production); await ok('POST', `/batches/${wait.id}/cancel`, production)
+  const washed = await garment(run.garmentIds[0]), waiting = await garment(wait.garmentIds[0])
+  assert.deepEqual([washed.stage, washed.batchId, waiting.stage, waiting.batchId], ['Drying', null, 'Sorting', null])
+  assert.equal((await ok('GET', `/batches/${run.id}`, production)).garmentIds.length, 2, 'a finished batch keeps its list')
+})
+test('custom sections sit beside their stage and are managed by the right person', async () => {
+  const add = { name: 'Starching', after: 'Drying', hubId: 'koc-hub' }
+  await refused(403, 'POST', '/production/sections', production, add); await refused(403, 'POST', '/production/sections', tvm, add)
+  await refused(403, 'POST', '/production/sections', manager, { ...add, hubId: null }); await refused(422, 'POST', '/production/sections', manager, { ...add, name: 'sorting' }, /standard stage/)
+  const s = await ok('POST', '/production/sections', manager, add), at = `/production/sections/${s.id}`
+  await refused(409, 'POST', '/production/sections', manager, { ...add, name: 'STARCHING' })
+  assert.ok(!(await ok('GET', '/production/sections', tvm)).some((x: any) => x.id === s.id))
+  const o = await labelled(), b = await ok('POST', '/batches', production, { garmentIds: o.ids, programme: 'Normal 40°' })
+  await refused(422, 'POST', '/production/move', production, move(o.ids, 'Sorting', s.id), /wash batch/)
+  await ok('POST', `/batches/${b.id}/start`, production); await ok('POST', `/batches/${b.id}/complete`, production)
+  await ok('POST', '/production/move', production, move(o.ids, 'Drying', s.id))
+  assert.deepEqual([(await garment(o.ids[0]!)).stage, (await order(o.id)).stage], ['Starching', 'In Production'])
+  await refused(422, 'DELETE', at, manager, undefined, /2 garments/); await refused(422, 'PUT', at, manager, { ...add, after: 'Sorting' }, /no longer fit/)
+  await ok('PUT', at, manager, { ...add, name: 'Starch' })
+  await refused(422, 'POST', '/production/move', production, move(o.ids, 'Starching'), /already moved/)
+  const both = await Promise.all([1, 2].map(() => call('POST', '/production/move', production, move(o.ids, 'Starch'))))
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 422], 'two people cannot move the same garment twice')
+  assert.equal((await garment(o.ids[0]!)).stage, 'Finishing / Ironing')
+  await ok('DELETE', at, manager)
+})
+test('a garment that fails QC twice waits for the manager', async () => {
+  const o = await labelled(IRON), id = o.ids[0]!, fail = { passed: false, reason: 'Poor finishing' }, again = { to: 'Finishing / Ironing', note: 'Press again' }
+  await toQc(o.ids)
+  assert.equal((await order(o.id)).stage, 'Quality Control')
+  await refused(400, 'POST', `/garments/${id}/qc`, production, { passed: false })
+  await refused(422, 'POST', `/garments/${id}/reprocess`, production, again)
+  await ok('POST', `/garments/${id}/qc`, production, fail)
+  await refused(422, 'POST', `/garments/${id}/qc`, production, { passed: true })
+  await ok('POST', `/garments/${id}/reprocess`, production, again)
+  assert.equal((await order(o.id)).stage, 'In Production')
+  await ok('POST', '/production/move', production, move([id], 'Finishing / Ironing')); await ok('POST', `/garments/${id}/qc`, production, fail)
+  await refused(403, 'POST', `/garments/${id}/reprocess`, production, again, /City Manager/)
+  const g = await ok('POST', `/garments/${id}/reprocess`, manager, again)
+  assert.deepEqual([g.code, g.qcStatus, g.qcAttempts], [o.garments[0].code, 'Pending', 2]); assert.ok(g.history.some((h: any) => h.title === 'QC failed' && h.note === 'Poor finishing'))
+})
+test('an order is Ready only when every garment is scanned', async () => {
+  const c = await someone(), o = await labelled({ ...IRON, customer: c, order: home(c) }), scan = `/orders/${o.id}/pack-scan`, [a, b] = o.garments
+  await toQc(o.ids)
+  await refused(422, 'POST', scan, production, { code: a.code }, /not passed QC/)
+  await ok('POST', `/garments/${a.id}/qc`, production, { passed: true })
+  assert.equal((await order(o.id)).stage, 'Quality Control')
+  await refused(422, 'POST', `/orders/${o.id}/ready`, production, undefined, /in packing/)
+  await ok('POST', `/garments/${b.id}/qc`, production, { passed: true })
+  await refused(422, 'POST', scan, production, { code: 'G-1-01' }, /does not belong/)
+  await ok('POST', scan, production, { code: a.code.toLowerCase() }); await refused(422, 'POST', scan, production, { code: a.code }, /already scanned/)
+  await refused(422, 'POST', `/orders/${o.id}/ready`, production, undefined, /1 of 2/)
+  assert.equal((await ok('POST', scan, production, { code: b.code })).ok, true)
+  const both = await Promise.all([1, 2].map(() => call('POST', `/orders/${o.id}/ready`, production)))
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 422])
+  assert.equal((await deliveryOf(o.id))?.status, 'To schedule')
+})
+test('a Spoke order goes to the Hub and back with matching counts and three different people', async () => {
+  const c = await someone(), o = await ok('POST', '/orders/walk-in', spoke, walkIn(c, { locationId: 'koc-s1', bagCount: 2 })), input = { kind: 'Spoke → Hub', spokeId: 'koc-s1', riderId: 'e11', scheduledAt: later(), orderIds: [o.id] }
+  await refused(403, 'POST', '/transfers', tvm, input); await refused(422, 'POST', '/transfers', spoke, { ...input, riderId: 'e13' }, /rider/)
+  await refused(422, 'POST', '/transfers', hub, { ...input, kind: 'Hub → Spoke' }, /not waiting/)
+  const made = await Promise.all([1, 2].map(() => call('POST', '/transfers', spoke, input)))
+  assert.deepEqual(made.map((r) => r.status).sort(), [201, 409])
+  let t = made.find((r) => r.status === 201)!.body, at = `/transfers/${t.id}`
+  assert.equal(t.expectedBags, 2)
+  await refused(422, 'POST', `/orders/${o.id}/cancel`, spoke, { reason: 'No' }, /in a transfer/)
+  await refused(404, 'GET', at, rider2); await refused(422, 'POST', `${at}/send`, rider, { bags: 2 }, /rider cannot/)
+  await refused(403, 'POST', `${at}/send`, hub, { bags: 2 }); await refused(422, 'POST', `${at}/send`, spoke, { bags: 1 }, /expected count is 2/)
+  await refused(422, 'POST', `${at}/receive`, hub, { bags: 2 }, /hand over first/)
+  await ok('POST', `${at}/send`, spoke, { bags: 2 })
+  assert.equal((await order(o.id)).stage, 'In Transit to Hub')
+  await refused(422, 'POST', `${at}/cancel`, spoke, { reason: 'Late' }); await ok('POST', `${at}/arrive`, rider)
+  await refused(422, 'POST', `${at}/receive`, rider, { bags: 2 }, /different people/); await refused(422, 'POST', `${at}/receive`, spoke, { bags: 2 }, /different people/)
+  assert.equal((await ok('POST', `${at}/receive`, hub, { bags: 1, note: 'One short' })).received, false)
+  assert.equal((await order(o.id)).stage, 'In Transit to Hub')
+  assert.equal((await ok('POST', `${at}/receive`, hub, { bags: 2 })).transfer.status, 'Completed')
+  assert.deepEqual([(await order(o.id)).stage, (await order(o.id)).locationId], ['Inspection', 'koc-hub'])
+
+  await inspect(o.id, { service: 'Steam Iron' }); await approve(o.id, 2)
+  const garments = await ok('POST', `/orders/${o.id}/labels`, hub)
+  await pack({ id: o.id, garments, ids: garments.map((g: any) => g.id) }); await paid(o.id)
+  const take = { mobileVerified: true, collector: 'Asha', count: 2 }
+  await refused(422, 'POST', `/orders/${o.id}/collect`, spoke, take, /not reached/)
+  t = await ok('POST', '/transfers', hub, { ...input, kind: 'Hub → Spoke' }); at = `/transfers/${t.id}`
+  await ok('POST', `${at}/send`, hub, { bags: 1 }); await ok('POST', `${at}/receive`, spoke, { bags: 1 })
+  await refused(403, 'POST', `/orders/${o.id}/collect`, hub, take); await refused(400, 'POST', `/orders/${o.id}/collect`, spoke, { ...take, mobileVerified: false })
+  await refused(422, 'POST', `/orders/${o.id}/collect`, spoke, { ...take, count: 1 }, /2 garments/)
+  assert.equal((await ok('POST', `/orders/${o.id}/collect`, spoke, take)).stage, 'Delivered')
+  await refused(422, 'POST', `/orders/${o.id}/collect`, spoke, take)
+})
+test('a cancelled transfer frees its orders', async () => {
+  const o = await ok('POST', '/orders/walk-in', spoke, walkIn(await someone(), { locationId: 'koc-s1' })), input = { kind: 'Spoke → Hub', spokeId: 'koc-s1', riderId: 'e12', scheduledAt: later(), orderIds: [o.id] }
+  const t = await ok('POST', '/transfers', spoke, input)
+  await refused(403, 'POST', `/transfers/${t.id}/cancel`, rider2, { reason: 'No' }); await ok('POST', `/transfers/${t.id}/cancel`, spoke, { reason: 'Van broke down' })
+  await ok('POST', '/transfers', spoke, input)
+})
+test('delivery needs payment first, then an OTP the rider cannot see', async () => {
+  const c = await someone(), o = await labelled({ ...IRON, customer: c, order: home(c) })
+  await pack(o)
+  const at = `/deliveries/${(await deliveryOf(o.id))!.id}`, when = { riderId: 'e11', scheduledAt: later() }
+  await refused(422, 'POST', `${at}/start`, hub); await refused(422, 'POST', `${at}/schedule`, hub, { ...when, riderId: 'e13' }, /rider/); await refused(404, 'POST', `${at}/schedule`, tvm, when)
+  await ok('POST', `${at}/schedule`, care, when)
+  await refused(403, 'POST', `${at}/schedule`, rider, when); await refused(404, 'GET', at, rider2)
+  await refused(422, 'POST', `${at}/start`, rider, undefined, /₹100.2 is still due/)
+  await paid(o.id); await ok('POST', `${at}/start`, rider)
+  assert.equal((await order(o.id)).stage, 'Out for Delivery')
+  await refused(403, 'POST', `${at}/otp`, rider); await refused(422, 'POST', `${at}/confirm`, rider, { otp: '123456', receivedBy: 'Asha' }, /No OTP/)
+  let otp = (await ok('POST', `${at}/otp`, care)).otp as string
+  assert.ok(!JSON.stringify(await ok('GET', at, rider)).includes(otp)); assert.notEqual((await db.one<{ otp: string }>('SELECT otp FROM deliveries WHERE order_id = $1', [o.id]))!.otp, otp)
+  await refused(422, 'POST', `${at}/confirm`, care, { otp, receivedBy: 'Asha' }, /issued the OTP/)
+  const wrong = () => (otp === '000000' ? '111111' : '000000')
+  for (let i = 0; i < 5; i++) await refused(422, 'POST', `${at}/confirm`, rider, { otp: wrong(), receivedBy: 'Asha' }, /does not match/)
+  await refused(422, 'POST', `${at}/confirm`, rider, { otp, receivedBy: 'Asha' }, /Too many/)
+  otp = (await ok('POST', `${at}/otp`, hub)).otp
+  assert.equal((await ok('POST', `${at}/confirm`, rider, { otp, receivedBy: 'Asha' })).status, 'Delivered')
+  assert.ok((await order(o.id)).closedAt); await refused(422, 'POST', `${at}/fail`, rider, { reason: 'Address not found' })
+})
+test('B2B leaves on credit, and a failed attempt goes back to Ready', async () => {
+  const c = await someone({}, B2B), o = await labelled({ ...IRON, customer: c, order: home(c) })
+  await pack(o)
+  const at = `/deliveries/${(await deliveryOf(o.id))!.id}`
+  await ok('POST', `${at}/schedule`, manager, { riderId: 'e12', scheduledAt: later() }); await ok('POST', `${at}/start`, rider2)
+  const d = await ok('POST', `${at}/fail`, rider2, { reason: 'Customer not available' })
+  assert.deepEqual([d.status, d.attempts.length, (await order(o.id)).stage], ['Failed attempt', 1, 'Ready'])
+  await ok('POST', `${at}/schedule`, manager, { riderId: 'e11', scheduledAt: later() }); await ok('POST', `${at}/start`, rider)
+})
+test('switching between collection and delivery keeps one delivery record', async () => {
+  const c = await someone(), o = await labelled({ ...IRON, customer: c }), at = `/orders/${o.id}/fulfilment`, toHome = { fulfilment: 'Home Delivery', destinationId: c.addresses[0].id, customerConfirmed: true }, toHub = { fulfilment: 'Hub Collection', customerConfirmed: true }
+  await pack(o)
+  assert.equal(await deliveryOf(o.id), undefined)
+  await ok('POST', at, hub, toHome)
+  const d = (await deliveryOf(o.id))!
+  assert.equal(d.status, 'To schedule')
+  await paid(o.id); await ok('POST', `/deliveries/${d.id}/schedule`, hub, { riderId: 'e11', scheduledAt: later() }); await ok('POST', `/deliveries/${d.id}/start`, rider)
+  await ok('POST', at, manager, toHub)
+  assert.deepEqual([(await deliveryOf(o.id))!.status, (await order(o.id)).stage], ['Cancelled', 'Ready'])
+  await refused(422, 'POST', `/deliveries/${d.id}/fail`, rider, { reason: 'Address not found' })
+  await ok('POST', at, hub, toHome); assert.deepEqual(await deliveryOf(o.id), { id: d.id, status: 'To schedule' })
+  await ok('POST', at, hub, toHub); assert.equal((await ok('POST', `/orders/${o.id}/collect`, hub, { mobileVerified: true, collector: 'Asha', count: 2 })).stage, 'Delivered')
+})
+test('riders manage only their own duty', async () => {
+  assert.deepEqual((await ok('GET', '/riders', rider)).map((r: any) => r.id), ['e11'])
+  await refused(404, 'POST', '/riders/e12/duty', rider, { onDuty: true }); await refused(404, 'POST', '/riders/e11/duty', tvm, { onDuty: true })
+  const a = await ok('POST', '/riders/e11/duty', rider, { onDuty: true }), b = await ok('POST', '/riders/e11/duty', rider, { onDuty: true })
+  assert.ok(a.onDuty && a.workStartedAt); assert.equal(b.workStartedAt, a.workStartedAt)
+  assert.equal((await ok('POST', '/riders/e11/duty', hub, { onDuty: false })).workStartedAt, null)
+})
+test('the board counts match the garments', async () => {
+  const rows = await ok('GET', '/production/summary', manager), sorting = rows.filter((r: any) => r.standardStage === 'Sorting').reduce((s: number, r: any) => s + r.garments, 0)
+  assert.equal(sorting, (await ok('GET', '/garments?stage=Sorting&limit=1', manager)).total)
+})

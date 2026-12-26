@@ -1,16 +1,24 @@
 import { ArrowLeft, ShieldCheck } from 'lucide-react'
+import { QRCodeSVG } from 'qrcode.react'
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import logo from '@/assets/logo-mark.svg'
 import { EntityForm } from '@/components/data/EntityForm'
 import { OtpInput } from '@/components/ui/OtpInput'
 import { Button, Notice } from '@/components/ui/primitives'
+import { sessionStore, useSession, type LoginStep } from '@/services/session'
 
-/** Sign-in and MFA screens only. Nothing is sent or checked: authentication arrives with the backend. */
 export function Login() {
-  const [step, setStep] = useState<'password' | 'mfa'>('password')
-  const [code, setCode] = useState('')
-  const navigate = useNavigate()
+  const [step, setStep] = useState<{ status: 'password' } | Exclude<LoginStep, { status: 'signed-in' }>>({ status: 'password' })
+  const [code, setCode] = useState(''), [failure, setFailure] = useState(''), [busy, setBusy] = useState(false)
+  const { status } = useSession(), from = (useLocation().state as { from?: string } | null)?.from ?? '/'
+  if (status !== 'signed-out') return <Navigate to={from} replace />
+  const back = () => { setStep({ status: 'password' }); setCode(''); setFailure('') }
+  const verify = async () => {
+    if (step.status === 'password' || busy) return
+    setBusy(true); setFailure('')
+    try { await sessionStore.verify(step.challenge, code) } catch (e) { setFailure((e as Error).message); setCode('') } finally { setBusy(false) }
+  }
   return (
     <main className="grid min-h-dvh lg:grid-cols-[1fr_1.1fr]">
       <section className="relative hidden flex-col justify-between overflow-hidden bg-brand-900 p-12 text-white lg:flex">
@@ -24,21 +32,34 @@ export function Login() {
       <section className="flex items-center justify-center bg-white px-5 py-10">
         <div className="w-full max-w-sm">
           <img src={logo} alt="Washinton" className="mb-8 size-11 lg:hidden" />
-          {step === 'password' ? (
+          {step.status === 'password' ? (
             <>
               <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
               <p className="mt-1 mb-6 text-ink-mute">Use your own employee account. Shared logins are not allowed.</p>
-              <EntityForm columns={1} fields={[{ name: 'email', label: 'Work email', type: 'email', required: true }]} onSubmit={() => setStep('mfa')}><Button type="submit" variant="primary" className="w-full">Continue</Button></EntityForm>
-              <Notice className="mt-6">Authentication is not connected in this phase, so there is no password to enter.</Notice>
+              <EntityForm columns={1} fields={[{ name: 'email', label: 'Work email', type: 'email', required: true, autoComplete: 'username' }, { name: 'password', label: 'Password', type: 'password', required: true, autoComplete: 'current-password' }]} onSubmit={async (v) => { const r = await sessionStore.signIn(v.email, v.password); if (r.status !== 'signed-in') setStep(r) }}><Button type="submit" variant="primary" className="w-full">Sign in</Button></EntityForm>
+              <p className="mt-6 text-[13px] text-ink-mute">Forgot your password? Ask the Owner to reset your access.</p>
             </>
           ) : (
             <>
-              <button type="button" onClick={() => setStep('password')} className="mb-5 flex items-center gap-1.5 text-[13px] font-medium text-ink-soft hover:text-ink"><ArrowLeft className="size-4" aria-hidden />Back</button>
-              <h1 className="text-2xl font-semibold tracking-tight">Verify it’s you</h1>
-              <p className="mt-1 mb-6 text-ink-mute">Enter the 6-digit code from your authenticator app.</p>
-              <OtpInput value={code} onChange={setCode} label="Authenticator code" />
-              <Button variant="primary" icon={ShieldCheck} className="mt-6 w-full" disabled={code.length < 6} onClick={() => navigate('/')}>Open demo</Button>
-              <p className="mt-4 text-[13px] text-ink-mute">Any six digits work. The code is not checked or stored.</p>
+              <button type="button" onClick={back} className="mb-5 flex items-center gap-1.5 text-[13px] font-medium text-ink-soft hover:text-ink"><ArrowLeft className="size-4" aria-hidden />Back</button>
+              {step.status === 'mfa-setup' ? (
+                <>
+                  <h1 className="text-2xl font-semibold tracking-tight">Set up your authenticator</h1>
+                  <p className="mt-1 mb-5 text-ink-mute">Scan this with Google Authenticator, Microsoft Authenticator or a similar app. Then enter the code it shows.</p>
+                  <div className="mb-3 w-fit rounded-xl border p-3"><QRCodeSVG value={step.otpauthUrl} size={176} title="Authenticator setup" /></div>
+                  <p className="mb-6 text-[13px] text-ink-mute">Cannot scan? Type this key: <span className="font-mono break-all text-ink select-all">{step.secret}</span></p>
+                </>
+              ) : (
+                <>
+                  <h1 className="text-2xl font-semibold tracking-tight">Verify it’s you</h1>
+                  <p className="mt-1 mb-6 text-ink-mute">Enter the 6-digit code from your authenticator app.</p>
+                </>
+              )}
+              <form onSubmit={(e) => { e.preventDefault(); void verify() }}>
+                <OtpInput value={code} onChange={setCode} label="Authenticator code" />
+                {failure && <Notice tone="danger" className="mt-4">{failure}</Notice>}
+                <Button type="submit" variant="primary" icon={ShieldCheck} className="mt-6 w-full" disabled={busy || code.length < 6}>{busy ? 'Checking…' : 'Verify and sign in'}</Button>
+              </form>
             </>
           )}
         </div>

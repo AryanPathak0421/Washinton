@@ -1,0 +1,60 @@
+# One server with the database, the API and HTTPS. See "Put it on a server" in the README.
+name: washinton
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: washinton
+      POSTGRES_DB: washinton
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes: [database:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U washinton]
+      interval: 5s
+      retries: 20
+  api:
+    build: ..
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgresql://washinton:${DB_PASSWORD}@db:5432/washinton
+      APP_KEY: ${APP_KEY:?Set APP_KEY in .env}
+      CORS_ORIGINS: ${PANEL_URL:?Set PANEL_URL in .env}
+      PUBLIC_URL: ${PANEL_URL}
+      TRUST_PROXY: 1
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+      WHATSAPP_PHONE_ID: ${WHATSAPP_PHONE_ID:-}
+      WHATSAPP_LANGUAGE: ${WHATSAPP_LANGUAGE:-en}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
+    volumes: [uploads:/data/uploads, backups:/data/backups]
+  web:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [api]
+    ports: ["80:80", "443:443"]
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?Set API_DOMAIN in .env}
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, certificates:/data]
+  # Copies backups and photos to storage outside this server. Turn on with COMPOSE_PROFILES=offsite.
+  offsite:
+    image: rclone/rclone:1
+    profiles: [offsite]
+    restart: unless-stopped
+    environment:
+      RCLONE_CONFIG_OFFSITE_TYPE: s3
+      RCLONE_CONFIG_OFFSITE_PROVIDER: ${OFFSITE_PROVIDER:-Other}
+      RCLONE_CONFIG_OFFSITE_ENDPOINT: ${OFFSITE_ENDPOINT:-}
+      RCLONE_CONFIG_OFFSITE_REGION: ${OFFSITE_REGION:-}
+      RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID: ${OFFSITE_KEY_ID:-}
+      RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY: ${OFFSITE_SECRET:-}
+      BUCKET: ${OFFSITE_BUCKET:-}
+    volumes: [uploads:/data/uploads:ro, backups:/data/backups:ro]
+    entrypoint: [sh, -c]
+    # "copy" never deletes there. Set the bucket to remove backups after 30 days.
+    command: ['while true; do rclone copy /data/backups "offsite:$$BUCKET/backups" --exclude "*.part"; rclone copy /data/uploads "offsite:$$BUCKET/uploads"; sleep 300; done']
+volumes: { database: , uploads: , backups: , certificates: }

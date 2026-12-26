@@ -1,39 +1,39 @@
 import { Download } from 'lucide-react'
-import { useState } from 'react'
-import { Button, DescriptionList, Notice } from '@/components/ui/primitives'
-import { Modal, useFeedback } from '@/components/ui/overlay'
+import { isValidElement, type ReactNode } from 'react'
+import { Button } from '@/components/ui/primitives'
+import { useFeedback } from '@/components/ui/overlay'
 import { useCan, useScope } from '@/hooks/useData'
-import { requestExport } from '@/services/platform.service'
+import { call, download, rule } from '@/services/api'
+import { db } from '@/services/store'
 import type { PermissionModule } from '@/types'
-import { dateTime, number } from '@/utils/format'
+import { isoDay } from '@/utils/format'
 
-/** XLSX / PDF export request. File generation belongs to the backend, and the dialog says so. */
-export function ExportButton({ name, rows, filters, module, size }: { name: string; rows: number; filters?: string; module: PermissionModule; size?: 'sm' | 'md' }) {
-  const [open, setOpen] = useState(false)
-  const [format, setFormat] = useState<'XLSX' | 'PDF'>('XLSX')
-  const { toast } = useFeedback()
+/** The words inside a table cell. Badges and links keep theirs in props. */
+export function textOf(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(textOf).filter(Boolean).join(' ')
+  if (!isValidElement(node)) return ''
+  const p = node.props as Record<string, ReactNode>
+  // Customer and order links hold only an id.
+  if (typeof p.id === 'string' && !p.children) return db.get('customers', p.id)?.name ?? db.get('orders', p.id)?.code ?? ''
+  if (p.item) return String((p.item as unknown as { state?: string }).state ?? '')
+  if (p.top !== undefined) return [p.top, p.bottom].map(textOf).filter(Boolean).join(', ')
+  return textOf(p.children) || [p.title, p.primary, p.status, p.name, p.label, p.value, p.sub, p.secondary].map(textOf).filter(Boolean).join(' ')
+}
+/** A value that starts like a formula would run in Excel, so it gets a quote in front. Plain negative numbers are left alone. */
+const cell = (v: string | number) => { const s = String(v), safe = /^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s) ? `'${s}` : s; return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe }
+
+/** Saves the rows on screen as a CSV file, which Excel opens. The server records who exported what. */
+export function ExportButton({ name, table, filters, module, size }: { name: string; table: () => (string | number)[][]; filters?: string; module: PermissionModule; size?: 'sm' | 'md' }) {
+  const { attempt } = useFeedback()
   const { label } = useScope()
   const can = useCan()
   if (!can(module, 'export')) return null
-  const applied = [label, filters].filter(Boolean).join(' · ')
-  return (
-    <>
-      <Button icon={Download} size={size} onClick={() => setOpen(true)}>Export</Button>
-      {open && (
-        <Modal size="sm" title={`Export ${name.toLowerCase()}`} onClose={() => setOpen(false)} footer={<><Button onClick={() => setOpen(false)}>Cancel</Button><Button variant="primary" onClick={() => { requestExport({ name, format, filters: applied, rows }); toast(`${format} export request recorded.`); setOpen(false) }}>Request {format}</Button></>}>
-          <fieldset className="mb-5 grid grid-cols-2 gap-2">
-            <legend className="mb-1.5 text-[13px] font-medium text-ink-soft">Format</legend>
-            {(['XLSX', 'PDF'] as const).map((f) => (
-              <label key={f} className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-line-strong px-3 py-2.5 has-checked:border-brand-600 has-checked:bg-brand-50">
-                <input type="radio" name="format" className="accent-brand-700" checked={format === f} onChange={() => setFormat(f)} />
-                <span><span className="block font-medium">{f}</span><span className="text-xs text-ink-mute">{f === 'XLSX' ? 'Excel workbook' : 'Print-ready'}</span></span>
-              </label>
-            ))}
-          </fieldset>
-          <DescriptionList columns={1} items={[['Filters applied', applied], ['Detail rows', number(rows)], ['Generation time', dateTime(new Date().toISOString())]]} />
-          <Notice className="mt-5">File generation runs on the backend, which is not connected in this phase. The request is recorded in the audit log.</Notice>
-        </Modal>
-      )}
-    </>
-  )
+  const run = async () => {
+    const rows = table()
+    rule(rows.length > 1, 'There is nothing to export.')
+    await call('POST', '/exports/log', { name, module, rows: rows.length - 1, filters: [label, filters].filter(Boolean).join(' · ') })
+    download(new Blob([`\uFEFF${rows.map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`], { type: 'text/csv;charset=utf-8' }), `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${isoDay(new Date())}.csv`)
+  }
+  return <Button icon={Download} size={size} onClick={() => attempt(run, `${name} saved as a CSV file.`)}>Export</Button>
 }

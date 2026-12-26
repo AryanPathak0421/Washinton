@@ -18,7 +18,7 @@ export function CompanySettingsPage() {
   const block = (title: string, description: string, fields: FieldDef[], map: (v: Record<string, never>) => Partial<CompanySettings> = (v) => v as Partial<CompanySettings>, note?: string) => (
     <Card title={title} description={description}>
       {note && <Notice tone="warning" className="mb-4">{note}</Notice>}
-      <EntityForm fields={fields} defaults={Object.fromEntries(fields.map((f) => [f.name, (company as unknown as Record<string, unknown>)[f.name] ?? '']))} onSubmit={(v) => { saveCompany(map(Object.fromEntries(fields.map((f) => [f.name, v[f.name]])) as Record<string, never>), title); toast(`${title} saved.`) }}>
+      <EntityForm fields={fields} defaults={Object.fromEntries(fields.map((f) => [f.name, (company as unknown as Record<string, unknown>)[f.name] ?? '']))} onSubmit={async (v) => { await saveCompany(map(Object.fromEntries(fields.map((f) => [f.name, v[f.name]])) as Record<string, never>)); toast(`${title} saved.`) }}>
         <div className="flex justify-end"><Button type="submit" variant="primary">Save {title.toLowerCase()}</Button></div>
       </EntityForm>
     </Card>
@@ -29,7 +29,9 @@ export function CompanySettingsPage() {
         {block('Business identity', 'Printed on invoices, receipts and packing labels', [{ name: 'legalName', label: 'Legal name', required: true }, { name: 'brandName', label: 'Brand name', required: true }, { name: 'gstin', label: 'GSTIN', schema: rules.gstin, help: 'Enter the existing Kerala registration.' }, { name: 'registeredState', label: 'Registered state', required: true }, { name: 'address', label: 'Registered address', type: 'textarea', required: true }, { name: 'supportPhone', label: 'Support phone', type: 'tel', required: true }, { name: 'supportEmail', label: 'Support email', type: 'email', required: true }])}
         <div className="space-y-5">
           {block('Approval limits', 'Amounts a City Manager can approve without the Owner', [{ name: 'expenseApprovalLimit', label: 'Expense limit (₹)', type: 'number', min: 0, placeholder: 'Not set' }, { name: 'discountApprovalLimitPct', label: 'Discount limit (%)', type: 'number', min: 0, max: 100, placeholder: 'Not set' }], (v) => ({ expenseApprovalLimit: blankToNull(v.expenseApprovalLimit), discountApprovalLimitPct: blankToNull(v.discountApprovalLimitPct) }), company.expenseApprovalLimit === null ? 'No expense limit is confirmed yet. Until one is set, every expense goes to the Owner.' : undefined)}
-          {block('Document numbering', 'Prefixes for controlled document numbers', [{ name: 'invoicePrefix', label: 'Invoice prefix', required: true }, { name: 'creditNotePrefix', label: 'Credit note prefix', required: true }], undefined, 'Numbering rules need tax adviser confirmation before launch.')}
+          {block('Document numbering', 'Prefixes for controlled document numbers', [{ name: 'invoicePrefix', label: 'Invoice prefix', required: true, help: 'Up to 4 capital letters or numbers.' }, { name: 'creditNotePrefix', label: 'Credit note prefix', required: true, help: 'Up to 4 capital letters or numbers.' }], undefined, 'Numbering rules need tax adviser confirmation before launch.')}
+          {block('Quotation for the customer', 'In the customer app and behind the quotation link', [{ name: 'showItemPrices', label: 'Show the price of each item', type: 'checkbox', help: 'Without it, customers see only the total.' }], (v) => ({ showItemPrices: !!v.showItemPrices }))}
+          {block('Promised date', 'Set when the customer approves the quotation', [{ name: 'promiseDays', label: 'Open days after approval', type: 'number', min: 1, max: 60, step: 1, placeholder: 'Not set', help: 'Closed days and holidays of the Hub do not count. A date typed by staff stays. Leave empty to set no date.' }], (v) => ({ promiseDays: blankToNull(v.promiseDays) }))}
           {block('Pickup charge policy', 'For customers with repeated failed pickups', [{ name: 'pickupChargePolicy', label: 'Policy wording', type: 'textarea', placeholder: 'Not decided', help: 'The charge must be shown and accepted before a request is confirmed.' }])}
         </div>
       </div>
@@ -62,7 +64,7 @@ function HoursEditor({ start }: { start: string }) {
   }
   const reset = async () => {
     const { ok } = await confirm({ title: `Use ${parent} hours for ${name}?`, body: `The separate hours for ${name} are removed.`, confirmLabel: `Use ${parent} hours` })
-    if (ok && attempt(() => clearWorkingHours(place), `${name} now follows ${parent} hours.`)) setDraft(null)
+    if (ok && await attempt(() => clearWorkingHours(place), `${name} now follows ${parent} hours.`)) setDraft(null)
   }
   const row = (id: string, label: string, note: string, nested = false) => (
     <li key={id}><button type="button" aria-current={id === place || undefined} onClick={() => open(id)} className={`flex min-h-10 w-full flex-wrap items-center justify-between gap-x-3 rounded-lg px-3 py-1.5 text-left hover:bg-brand-50 ${nested ? 'pl-7' : 'font-medium'} ${id === place ? 'bg-brand-100 text-brand-800' : ''}`}><span>{label}</span><span className={`shrink-0 text-xs font-normal ${own(id) ? 'text-brand-800' : 'text-ink-mute'}`}>{note}</span></button></li>
@@ -77,14 +79,14 @@ function HoursEditor({ start }: { start: string }) {
           </ul>
         </Card>
         <div className="min-w-0 space-y-5 lg:col-span-2">
-          <Card title={isCompany ? 'Company hours' : `${name} hours`} description={isCompany ? 'Sample hours. Confirm before launch.' : hasOwn ? 'Own hours' : `Same as ${parent} hours. Save a change to give ${name} its own hours.`} actions={editable && hasOwn && <Button size="sm" onClick={reset}>Use {parent} hours</Button>}>
+          <Card title={isCompany ? 'Company hours' : `${name} hours`} description={isCompany ? 'Used by every city and Hub without its own hours' : hasOwn ? 'Own hours' : `Same as ${parent} hours. Save a change to give ${name} its own hours.`} actions={editable && hasOwn && <Button size="sm" onClick={reset}>Use {parent} hours</Button>}>
             <ul className="divide-y">{days.map((d) => (
               <li key={d.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
                 <span className="w-28 font-medium">{d.day}</span><Switch label={`${d.day} open`} checked={!d.closed} disabled={!editable} onChange={(on) => set(d.id, { closed: !on })} />
                 {d.closed ? <span className="text-ink-mute">Closed</span> : <span className="flex items-center gap-2 max-sm:w-full"><Input type="time" aria-label={`${d.day} opens`} value={d.open} disabled={!editable} onChange={(e) => set(d.id, { open: e.target.value })} className="sm:!w-32" /><span className="text-ink-mute">to</span><Input type="time" aria-label={`${d.day} closes`} value={d.close} disabled={!editable} onChange={(e) => set(d.id, { close: e.target.value })} className="sm:!w-32" /></span>}
               </li>
             ))}</ul>
-            {editable && <div className="flex justify-end gap-2 border-t pt-4"><Button disabled={!dirty} onClick={() => setDraft(null)}>Discard</Button><Button variant="primary" disabled={!dirty} onClick={() => attempt(() => saveWorkingHours(isCompany ? null : place, days), `${isCompany ? 'Company' : name} hours saved.`)}>Save hours</Button></div>}
+            {editable && <div className="flex justify-end gap-2 border-t pt-4"><Button disabled={!dirty} onClick={() => setDraft(null)}>Discard</Button><Button variant="primary" disabled={!dirty} onClick={async () => { if (await attempt(() => saveWorkingHours(isCompany ? null : place, days), `${isCompany ? 'Company' : name} hours saved.`)) setDraft(null) }}>Save hours</Button></div>}
           </Card>
           <Notice>A Hub or Spoke uses its own hours if it has them, then its city’s, then the company’s. Pickup and delivery times are checked against the Hub’s hours. For a single day, add a holiday or closure under Holidays.</Notice>
         </div>

@@ -1,0 +1,38 @@
+{
+  "name": "washinton-laundry-backend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "tsc -p tsconfig.json",
+    "start": "node --env-file-if-exists=.env dist/src/main.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "db:setup": "node scripts/db.mjs setup",
+    "db:start": "node scripts/db.mjs start",
+    "db:stop": "node scripts/db.mjs stop",
+    "db:migrate": "npm run build && node --env-file-if-exists=.env dist/src/db/cli.js migrate",
+    "db:seed": "npm run build && node --env-file-if-exists=.env dist/src/db/cli.js seed",
+    "owner:create": "npm run build && node --env-file-if-exists=.env dist/src/db/cli.js owner",
+    "backup": "npm run build && node --env-file-if-exists=.env dist/src/db/cli.js backup",
+    "restore": "npm run build && node --env-file-if-exists=.env dist/src/db/cli.js restore",
+    "test": "npm run build && node --env-file-if-exists=.env --test --test-concurrency=4 dist/test/api.test.js dist/test/sales.test.js dist/test/production.test.js dist/test/finance.test.js dist/test/insight.test.js dist/test/panel.test.js dist/test/customer.test.js dist/test/live.test.js dist/test/setup.test.js"
+  },
+  "dependencies": {
+    "@nestjs/common": "^12.7.6",
+    "@nestjs/core": "^12.7.6",
+    "@nestjs/platform-express": "^12.7.6",
+    "pg": "^8.23.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.1.2"
+  }
+}

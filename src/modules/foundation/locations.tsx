@@ -64,10 +64,10 @@ export function CityForm() {
   const { toast } = useFeedback()
   if (id && !city) return <NotFound />
   const cityFields: FieldDef[] = [
-    { name: 'name', label: 'City name', required: true }, { name: 'code', label: 'City code', required: true, schema: z.string().regex(/^[A-Z]{3}$/, 'Use three capital letters, such as KOC.'), help: 'Used in Order IDs. Keep it permanent.' },
+    { name: 'name', label: 'City name', required: true }, { name: 'code', label: 'City code', required: true, schema: z.string().regex(/^[A-Z]{2,5}$/, 'Use 2 to 5 capital letters, such as KOC.'), help: 'Used in Order IDs. Keep it permanent.' },
     { name: 'state', label: 'State', required: true }, { name: 'status', label: 'Status', type: 'select', options: STATUSES, required: true, help: (v) => (v.status && v.status !== 'Active' ? 'Customers cannot request pickups until the city is active.' : undefined) },
     { name: 'managerId', label: 'City Manager', type: 'select', placeholder: 'Not assigned', options: employees.filter((e) => e.roles.includes('City Manager') && e.status === 'Active').map((e) => ({ value: e.id, label: e.name })) },
-    { name: 'pins', label: 'PIN codes covered', type: 'textarea', help: 'Separate with commas. Map boundaries are added once Google Maps is connected.', schema: z.string().refine((v) => v.split(/[\s,]+/).filter(Boolean).every((p) => /^[1-9]\d{5}$/.test(p)), 'Each PIN code must have 6 digits.') },
+    { name: 'pins', label: 'PIN codes covered', type: 'textarea', help: 'Separate with commas. Pickups and home delivery work only in these.', schema: z.string().refine((v) => v.split(/[\s,]+/).filter(Boolean).every((p) => /^[1-9]\d{5}$/.test(p)), 'Each PIN code must have 6 digits.') },
     { name: 'notes', label: 'Notes', type: 'textarea' },
     { name: 'hubAddress', label: 'Hub address', required: true, wide: true }, { name: 'hubLocality', label: 'Hub locality', required: true }, { name: 'hubPin', label: 'Hub PIN code', required: true, schema: rules.pin }, { name: 'hubPhone', label: 'Hub phone', type: 'tel', required: true },
   ]
@@ -76,7 +76,7 @@ export function CityForm() {
       <div className="grid gap-5 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <EntityForm fields={cityFields} defaults={city ? { ...city, managerId: city.managerId ?? '', pins: city.pins.join(', '), hubAddress: hub?.address, hubLocality: hub?.locality, hubPin: hub?.pin, hubPhone: hub?.phone } : { state: 'Kerala', status: 'Planned' }}
-            onSubmit={(v) => { saveCity(v as CityInput, id); toast(city ? `${v.name} updated.` : `${v.name} and its Hub were created.`); navigate('/cities') }}>
+            onSubmit={async (v) => { await saveCity(v as CityInput, id); toast(city ? `${v.name} updated.` : `${v.name} and its Hub were created.`); navigate('/cities') }}>
             <div className="flex justify-end gap-2 border-t pt-4"><Button to="/cities">Cancel</Button><Button type="submit" variant="primary">{city ? 'Save city' : 'Create city and Hub'}</Button></div>
           </EntityForm>
         </Card>

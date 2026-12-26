@@ -11,10 +11,10 @@ import { useFeedback } from '@/components/ui/overlay'
 import { SearchSelect } from '@/components/ui/SearchSelect'
 import { Button, Card, DescriptionList, EmptyState, Notice, Progress, Tabs } from '@/components/ui/primitives'
 import { StatusBadge, TagId } from '@/components/ui/status'
-import { useCan, useCollection, useLookup, useRecord, useScope } from '@/hooks/useData'
+import { useCan, useCollection, useLookup, useRecord, useScope, useAddresses, useIsManager } from '@/hooks/useData'
 import { Page } from '@/layouts/Page'
 import { NotFound } from '@/pages/NotFound'
-import { checkCoverage, removeAddress, saveAddress, saveCustomer, setCustomerStatus, type AddressInput } from '@/services/customers.service'
+import { checkCoverage, removeAddress, saveAddress, saveCreditTerms, saveCustomer, setCustomerStatus, type AddressInput } from '@/services/customers.service'
 import { invoiceDue, invoiceTotal } from '@/services/operations.service'
 import type { Address, Customer, CustomerStatus, CustomerType } from '@/types'
 import { date, dateTime, inr, number } from '@/utils/format'
@@ -23,7 +23,7 @@ import { presetRange } from '@/utils/range'
 
 /** Customers are global. A city filter shows everyone with an address or order in that city. */
 function useCustomers() {
-  const customers = useCollection('customers'), addresses = useCollection('addresses'), { cityId } = useScope()
+  const customers = useCollection('customers'), addresses = useAddresses(), { cityId } = useScope()
   return cityId === 'all' ? customers : customers.filter((c) => addresses.some((a) => a.customerId === c.id && a.cityId === cityId))
 }
 
@@ -50,7 +50,7 @@ export function CustomerDashboard() {
 
 function CustomerTable({ rows, type }: { rows: Customer[]; type?: CustomerType }) {
   const b2b = type === 'B2B'
-  const orders = useCollection('orders'), invoices = useCollection('invoices'), addresses = useCollection('addresses'), city = useLookup('cities')
+  const orders = useCollection('orders'), invoices = useCollection('invoices'), addresses = useAddresses(), city = useLookup('cities')
   const navigate = useNavigate(), can = useCan()
   const ordersOf = (c: Customer) => orders.filter((o) => o.customerId === c.id).length
   const due = (c: Customer) => sum(invoices.filter((v) => v.customerId === c.id && v.status !== 'Draft'), invoiceDue)
@@ -58,7 +58,7 @@ function CustomerTable({ rows, type }: { rows: Customer[]; type?: CustomerType }
   const columns: Column<Customer>[] = [
     { key: 'name', header: 'Customer', cell: (c) => <TwoLine top={c.name} bottom={b2b ? c.b2b?.contactPerson : c.email || c.mobile} />, sort: (c) => c.name, mobile: 'title' }, { key: 'code', header: 'ID', cell: (c) => <TagId muted>{c.code}</TagId>, sort: (c) => c.code }, { key: 'mobile', header: 'Mobile', cell: (c) => <span className="tnum whitespace-nowrap">{c.mobile}</span> },
     { key: 'cities', header: 'Cities', cell: citiesOf }, { key: 'orders', header: 'Orders', align: 'right', cell: ordersOf, sort: ordersOf },
-    ...(b2b ? [{ key: 'limit', header: 'Credit used', cell: (c: Customer) => <span className="block min-w-28"><span className="tnum mb-1 flex justify-between gap-3 text-[13px]"><span>{inr(due(c))}</span><span className="text-ink-mute">of {inr(c.b2b!.creditLimit)}</span></span><Progress label="Credit used" value={due(c)} max={c.b2b!.creditLimit} tone={due(c) > c.b2b!.creditLimit ? 'bad' : 'brand'} /></span>, sort: due }, { key: 'terms', header: 'Terms', cell: (c: Customer) => `${c.b2b!.paymentTermsDays} days` }] : [{ key: 'due', header: 'Outstanding', align: 'right' as const, cell: (c: Customer) => inr(due(c)), sort: due }, { key: 'prepaid', header: 'Prepaid', align: 'right' as const, cell: (c: Customer) => (c.prepaidBalance ? inr(c.prepaidBalance) : '—'), sort: (c: Customer) => c.prepaidBalance }]),
+    ...(b2b ? [can('Billing') ? { key: 'limit', header: 'Credit used', cell: (c: Customer) => <span className="block min-w-28"><span className="tnum mb-1 flex justify-between gap-3 text-[13px]"><span>{inr(due(c))}</span><span className="text-ink-mute">of {inr(c.b2b!.creditLimit)}</span></span><Progress label="Credit used" value={due(c)} max={c.b2b!.creditLimit} tone={due(c) > c.b2b!.creditLimit ? 'bad' : 'brand'} /></span>, sort: due } : { key: 'limit', header: 'Credit limit', align: 'right' as const, cell: (c: Customer) => inr(c.b2b!.creditLimit), sort: (c: Customer) => c.b2b!.creditLimit }, { key: 'terms', header: 'Terms', cell: (c: Customer) => `${c.b2b!.paymentTermsDays} days` }] : [...(can('Billing') ? [{ key: 'due', header: 'Outstanding', align: 'right' as const, cell: (c: Customer) => inr(due(c)), sort: due }] : []), { key: 'prepaid', header: 'Prepaid', align: 'right' as const, cell: (c: Customer) => (c.prepaidBalance ? inr(c.prepaidBalance) : '—'), sort: (c: Customer) => c.prepaidBalance }]),
     { key: 'status', header: 'Status', cell: (c) => <StatusBadge status={c.status} />, mobile: 'status' },
   ]
   return <DataTable rows={rows} columns={columns} searchText={(c) => `${c.name} ${c.code} ${c.mobile} ${c.email} ${c.b2b?.contactPerson ?? ''}`} searchPlaceholder="Name, mobile, email or ID" exportAs={{ name: b2b ? 'B2B customers' : 'Customers', module: 'Customers' }} filters={[...(type ? [] : [{ key: 'type', label: 'Type', options: [{ value: 'Retail', label: 'Individual / retail' }, { value: 'B2B', label: 'B2B / corporate' }], match: (c: Customer, v: string) => c.type === v }]), { key: 'status', label: 'Status', options: ['Active', 'Under review', 'Blacklisted'], match: (c, v) => c.status === v }, { key: 'source', label: 'Source', options: ['Customer PWA', 'Store Panel', 'Customer Care'], match: (c, v) => c.source === v }]} onRowClick={(c) => navigate(`/customers/${c.id}`)} actions={can('Customers', 'edit') ? (c) => [{ label: 'Edit', onClick: () => navigate(`/customers/${c.id}/edit`) }] : undefined} emptyTitle="No customers yet" />
@@ -71,23 +71,28 @@ export const B2BCustomers = () => <Page actions={addButton('B2B')}><CustomerTabl
 export function CustomerForm() {
   const { id } = useParams(), [params] = useSearchParams()
   const c = useRecord('customers', id), cities = useCollection('cities')
-  const navigate = useNavigate(), { toast } = useFeedback()
+  const navigate = useNavigate(), { toast } = useFeedback(), manager = useIsManager()
   if (id && !c) return <NotFound />
-  const b2b = (v: Record<string, unknown>) => v.type === 'B2B'
+  const b2b = (v: Record<string, unknown>) => v.type === 'B2B', terms = (v: Record<string, unknown>) => manager && b2b(v)
   const fields: FieldDef[] = [
     { name: 'type', label: 'Customer type', type: 'select', required: true, options: [{ value: 'Retail', label: 'Individual / retail' }, { value: 'B2B', label: 'B2B / corporate' }] }, { name: 'source', label: 'Registered through', type: 'select', required: true, options: ['Store Panel', 'Customer Care', 'Customer PWA'] },
     { name: 'name', label: 'Name', required: true, help: (v) => (b2b(v) ? 'Business name.' : undefined) }, { name: 'mobile', label: 'Mobile', type: 'tel', required: true }, { name: 'altMobile', label: 'Alternate mobile', type: 'tel' }, { name: 'email', label: 'Email', type: 'email' },
-    { name: 'contactPerson', label: 'Contact person', required: true, show: b2b }, { name: 'gstin', label: 'GSTIN', required: true, schema: rules.gstin, show: b2b }, { name: 'creditLimit', label: 'Credit limit (₹)', type: 'number', min: 0, required: true, show: b2b }, { name: 'paymentTermsDays', label: 'Payment terms (days)', type: 'number', min: 0, required: true, show: b2b }, { name: 'billingCycle', label: 'Invoicing', type: 'select', options: ['Weekly', 'Fortnightly', 'Monthly'], required: true, show: b2b },
+    { name: 'contactPerson', label: 'Contact person', required: true, show: b2b }, { name: 'gstin', label: 'GSTIN', schema: rules.gstin, show: b2b }, { name: 'creditLimit', label: 'Credit limit (₹)', type: 'number', min: 0, required: true, show: terms }, { name: 'paymentTermsDays', label: 'Payment terms (days)', type: 'number', min: 0, max: 365, required: true, show: terms }, { name: 'billingCycle', label: 'Invoicing', type: 'select', options: ['Weekly', 'Fortnightly', 'Monthly'], required: true, show: terms },
     ...(c ? [] : addressFields(cities.filter((x) => x.status !== 'Closed').map((x) => ({ value: x.id, label: x.name })))),
     { name: 'whatsappConsent', label: 'Agrees to WhatsApp updates', type: 'checkbox', wide: true },
   ]
   return (
     <Page title={c ? `Edit ${c.name}` : 'Add customer'}>
       <Card className="max-w-3xl">
-        <EntityForm fields={fields} defaults={c ? { ...c, ...c.b2b } : { type: params.get('type') ?? 'Retail', source: 'Store Panel', label: 'Home' }} onSubmit={(v) => {
-          const key = saveCustomer({ name: v.name, type: v.type, mobile: v.mobile, altMobile: v.altMobile, email: v.email, source: v.source, whatsappConsent: !!v.whatsappConsent, b2b: b2b(v) ? { gstin: v.gstin, contactPerson: v.contactPerson, creditLimit: v.creditLimit, paymentTermsDays: v.paymentTermsDays, billingCycle: v.billingCycle } : undefined }, id)
-          if (!c) saveAddress({ customerId: key, label: v.label, line: v.line, locality: v.locality, pin: v.pin, cityId: v.cityId, isDefault: true })
-          toast(c ? 'Customer updated.' : 'Customer added.'); navigate(`/customers/${key}`)
+        <EntityForm fields={fields} defaults={c ? { ...c, ...c.b2b } : { type: params.get('type') ?? 'Retail', source: 'Store Panel', label: 'Home', creditLimit: 0, paymentTermsDays: 0, billingCycle: 'Monthly' }} onSubmit={async (v) => {
+          const key = await saveCustomer({ name: v.name, type: v.type, mobile: v.mobile, altMobile: v.altMobile, email: v.email, source: v.source, whatsappConsent: !!v.whatsappConsent, b2b: b2b(v) ? { gstin: v.gstin, contactPerson: v.contactPerson } : undefined }, id)
+          // The customer exists from here on, so a problem with the rest is shown on the profile, not here.
+          try {
+            if (!c) await saveAddress({ customerId: key, label: v.label, line: v.line, locality: v.locality, pin: v.pin, cityId: v.cityId, isDefault: true })
+            if (terms(v)) await saveCreditTerms(key, { creditLimit: v.creditLimit, paymentTermsDays: v.paymentTermsDays, billingCycle: v.billingCycle })
+            toast(c ? 'Customer updated.' : 'Customer added.')
+          } catch (e) { toast(`The customer is saved, but the address or credit terms are not. ${(e as Error).message}`, 'error') }
+          navigate(`/customers/${key}`)
         }}><div className="flex justify-end gap-2 border-t pt-4"><Button to={c ? `/customers/${c.id}` : '/customers'}>Cancel</Button><Button type="submit" variant="primary">{c ? 'Save customer' : 'Add customer'}</Button></div></EntityForm>
       </Card>
     </Page>
@@ -103,7 +108,7 @@ export function AddressDialog({ customerId, address, onClose }: { customerId?: s
 }
 
 export function CustomerAddresses() {
-  const { cityId } = useScope(), addresses = useCollection('addresses').filter((a) => cityId === 'all' || a.cityId === cityId), customer = useLookup('customers'), city = useLookup('cities'), cities = useCollection('cities')
+  const { cityId } = useScope(), addresses = useAddresses().filter((a) => cityId === 'all' || a.cityId === cityId), customer = useLookup('customers'), city = useLookup('cities'), cities = useCollection('cities')
   const can = useCan(), { attempt } = useFeedback()
   const [dialog, setDialog] = useState<Address | 'new' | null>(null)
   return (
@@ -118,14 +123,16 @@ export function CustomerAddresses() {
 
 function HistoryTables({ id }: { id: string }) {
   const orders = useCollection('orders').filter((o) => o.customerId === id), invoices = useCollection('invoices').filter((v) => v.customerId === id), payments = useCollection('payments').filter((p) => p.customerId === id), pickups = useCollection('pickups').filter((p) => p.customerId === id), prepaid = useCollection('prepaidTxns').filter((t) => t.customerId === id)
-  const city = useLookup('cities'), navigate = useNavigate()
-  const [tab, setTab] = useState('orders')
+  const city = useLookup('cities'), navigate = useNavigate(), can = useCan()
+  // Without the permission there are no rows, and a 0 would be wrong.
+  const tabs = ([['orders', 'Orders', orders.length, 'Orders'], ['pickups', 'Pickup requests', pickups.length, 'Pickups'], ['invoices', 'Invoices', invoices.length, 'Billing'], ['payments', 'Payments', payments.length, 'Billing'], ['prepaid', 'Prepaid', prepaid.length, 'Billing']] as const).filter((x) => can(x[3])).map(([value, label, count]) => ({ value: value as string, label, count }))
+  const [tab, setTab] = useState(tabs[0]?.value ?? '')
   return (
     <div className="space-y-4">
-      <Tabs value={tab} onChange={setTab} items={[{ value: 'orders', label: 'Orders', count: orders.length }, { value: 'pickups', label: 'Pickup requests', count: pickups.length }, { value: 'invoices', label: 'Invoices', count: invoices.length }, { value: 'payments', label: 'Payments', count: payments.length }, { value: 'prepaid', label: 'Prepaid', count: prepaid.length }]} />
+      <Tabs value={tab} onChange={setTab} items={tabs} />
       {tab === 'orders' && <DataTable rows={orders} dateOf={(o) => o.createdAt} onRowClick={(o) => navigate(`/orders/${o.id}`)} emptyTitle="No orders yet" columns={[{ key: 'code', header: 'Order ID', cell: (o) => <TagId>{o.code}</TagId>, mobile: 'title' }, { key: 'city', header: 'City', cell: (o) => city(o.cityId)?.name }, { key: 'intake', header: 'Intake', cell: (o) => o.intake }, { key: 'g', header: 'Garments', align: 'right', cell: (o) => o.garmentCount }, { key: 'a', header: 'Amount', align: 'right', cell: (o) => inr(o.amount), sort: (o) => o.amount }, { key: 's', header: 'Status', cell: (o) => <StatusBadge status={o.stage} />, mobile: 'status' }, { key: 'at', header: 'Received', cell: (o) => date(o.createdAt), sort: (o) => o.createdAt }]} />}
       {tab === 'pickups' && <DataTable rows={pickups} onRowClick={(p) => navigate(`/pickups/${p.id}`)} emptyTitle="No pickup requests" columns={[{ key: 'code', header: 'Pickup ID', cell: (p) => <TagId muted>{p.code}</TagId>, mobile: 'title' }, { key: 'o', header: 'Order', cell: (p) => <OrderLink id={p.orderId} /> }, { key: 's', header: 'Status', cell: (p) => <StatusBadge status={p.status} />, mobile: 'status' }, { key: 'at', header: 'Scheduled', cell: (p) => dateTime(p.scheduledAt), sort: (p) => p.scheduledAt }]} />}
-      {tab === 'invoices' && <DataTable rows={invoices} onRowClick={(v) => navigate(`/finance/invoices/${v.id}`)} emptyTitle="No invoices" columns={[{ key: 'code', header: 'Invoice', cell: (v) => <TagId muted>{v.code}</TagId>, mobile: 'title' }, { key: 't', header: 'Total', align: 'right', cell: (v) => inr(invoiceTotal(v)) }, { key: 'd', header: 'Due', align: 'right', cell: (v) => inr(invoiceDue(v)) }, { key: 's', header: 'Status', cell: (v) => <StatusBadge status={v.status} />, mobile: 'status' }, { key: 'at', header: 'Date', cell: (v) => date(v.issuedAt), sort: (v) => v.issuedAt }]} />}
+      {tab === 'invoices' && <DataTable rows={invoices} onRowClick={(v) => navigate(`/finance/invoices/${v.id}`)} emptyTitle="No invoices" columns={[{ key: 'code', header: 'Invoice', cell: (v) => <TagId muted>{v.code}</TagId>, mobile: 'title' }, { key: 't', header: 'Total', align: 'right', cell: (v) => inr(invoiceTotal(v)) }, { key: 'd', header: 'Due', align: 'right', cell: (v) => inr(invoiceDue(v)) }, { key: 's', header: 'Status', cell: (v) => <StatusBadge status={v.status} />, mobile: 'status' }, { key: 'at', header: 'Date', cell: (v) => date(v.issuedAt), sort: (v) => v.issuedAt ?? '' }]} />}
       {tab === 'payments' && <DataTable rows={payments} emptyTitle="No payments" columns={[{ key: 'code', header: 'Receipt', cell: (p) => <TagId muted>{p.code}</TagId>, mobile: 'title' }, { key: 'a', header: 'Amount', align: 'right', cell: (p) => inr(p.amount) }, { key: 'm', header: 'Method', cell: (p) => p.splits.map((s) => s.method).join(' + ') }, { key: 'at', header: 'Received', cell: (p) => dateTime(p.receivedAt), sort: (p) => p.receivedAt }]} />}
       {tab === 'prepaid' && <DataTable rows={prepaid} emptyTitle="No prepaid activity" columns={[{ key: 't', header: 'Type', cell: (t) => t.type, mobile: 'title' }, { key: 'a', header: 'Amount', align: 'right', cell: (t) => inr(t.amount) }, { key: 'b', header: 'Balance after', align: 'right', cell: (t) => inr(t.balanceAfter) }, { key: 'at', header: 'When', cell: (t) => dateTime(t.at) }]} />}
     </div>
@@ -142,12 +149,13 @@ export function CustomerHistory() {
 }
 function CustomerSummary({ c }: { c: Customer }) {
   const orders = useCollection('orders').filter((o) => o.customerId === c.id), invoices = useCollection('invoices').filter((v) => v.customerId === c.id && v.status !== 'Draft')
-  return <Stats items={[{ label: 'Orders', value: orders.length }, { label: 'Order value', value: inr(revenueOf(orders)) }, { label: 'Outstanding', value: inr(sum(invoices, invoiceDue)) }, c.type === 'B2B' ? { label: 'Credit limit', value: inr(c.b2b!.creditLimit), hint: `${c.b2b!.paymentTermsDays}-day terms` } : { label: 'Prepaid balance', value: inr(c.prepaidBalance), hint: `${c.loyaltyPoints} loyalty points` }]} />
+  const can = useCan()
+  return <Stats items={[...(can('Orders') ? [{ label: 'Orders', value: orders.length }, { label: 'Order value', value: inr(revenueOf(orders)) }] : []), ...(can('Billing') ? [{ label: 'Outstanding', value: inr(sum(invoices, invoiceDue)) }] : []), c.type === 'B2B' ? { label: 'Credit limit', value: inr(c.b2b!.creditLimit), hint: `${c.b2b!.paymentTermsDays}-day terms` } : { label: 'Prepaid balance', value: inr(c.prepaidBalance), hint: `${c.loyaltyPoints} loyalty points` }]} />
 }
 
 export function CustomerProfile() {
   const { id } = useParams()
-  const c = useRecord('customers', id), addresses = useCollection('addresses').filter((a) => a.customerId === id), city = useLookup('cities')
+  const c = useRecord('customers', id), addresses = useAddresses().filter((a) => a.customerId === id), city = useLookup('cities')
   const can = useCan(), { confirm, attempt } = useFeedback()
   const [dialog, setDialog] = useState<Address | 'new' | null>(null)
   if (!c) return <NotFound />
@@ -166,7 +174,7 @@ export function CustomerProfile() {
         <Card className="xl:col-span-2" title="Addresses" description="The operating city comes from the address, not from where the customer registered" actions={can('Customers', 'edit') && <Button size="sm" icon={Plus} onClick={() => setDialog('new')}>Add address</Button>}>
           <ul className="grid gap-3 sm:grid-cols-2">{addresses.map((a) => { const cov = checkCoverage(a); return (
             <li key={a.id} className="rounded-lg border p-3.5"><div className="flex items-center justify-between gap-2"><span className="flex items-center gap-1.5 font-medium"><MapPin className="size-4 text-brand-600" aria-hidden />{a.label}{a.isDefault && <span className="text-xs font-normal text-ink-mute">Default</span>}</span><StatusBadge status={cov.ok ? 'Covered' : 'Not covered'} tone={cov.ok ? 'green' : 'amber'} /></div><p className="mt-1.5 text-ink-soft">{a.line}, {a.locality}, {city(a.cityId)?.name} {a.pin}</p>{!cov.ok && <p className="mt-1 text-xs text-amber-800">{cov.message}</p>}
-              {can('Customers', 'edit') && <div className="mt-2 flex gap-3 text-[13px] font-medium text-brand-700"><button type="button" className="min-h-8 hover:underline" onClick={() => setDialog(a)}>Edit</button>{!a.isDefault && <><button type="button" className="min-h-8 hover:underline" onClick={() => attempt(() => { saveAddress({ ...a, isDefault: true }, a.id) }, 'Default address changed.')}>Make default</button><button type="button" className="min-h-8 text-red-700 hover:underline" onClick={async () => { const { ok } = await confirm({ title: 'Remove this address?', confirmLabel: 'Remove', danger: true }); if (ok) attempt(() => removeAddress(a), 'Address removed.') }}>Remove</button></>}</div>}</li>) })}</ul>
+              {can('Customers', 'edit') && <div className="mt-2 flex gap-3 text-[13px] font-medium text-brand-700"><button type="button" className="min-h-8 hover:underline" onClick={() => setDialog(a)}>Edit</button>{!a.isDefault && <><button type="button" className="min-h-8 hover:underline" onClick={() => attempt(() => saveAddress({ ...a, isDefault: true }, a.id), 'Default address changed.')}>Make default</button><button type="button" className="min-h-8 text-red-700 hover:underline" onClick={async () => { const { ok } = await confirm({ title: 'Remove this address?', confirmLabel: 'Remove', danger: true }); if (ok) attempt(() => removeAddress(a), 'Address removed.') }}>Remove</button></>}</div>}</li>) })}</ul>
         </Card>
       </div>
       <section><h2 className="mb-2 text-[15px] font-semibold">History</h2><HistoryTables id={c.id} /></section>

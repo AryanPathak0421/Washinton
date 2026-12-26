@@ -30,7 +30,7 @@ const locations: Loader = () => import('@/modules/foundation/locations')
 const people: Loader = () => import('@/modules/foundation/people')
 const companyPages: Loader = () => import('@/modules/foundation/company')
 const customers: Loader = () => import('@/modules/customers/customers')
-const enquiries: Loader = () => import('@/modules/customers/enquiries')
+const enquiries: Loader = async () => ({ ...(await import('@/modules/customers/enquiries')), ...(await import('@/modules/customers/complaints')) })
 const pickups: Loader = () => import('@/modules/customers/pickups')
 const orders: Loader = () => import('@/modules/customers/orders')
 const quotations: Loader = () => import('@/modules/customers/quotations')
@@ -88,9 +88,11 @@ export const MILESTONES: NavMilestone[] = [
         ['/customers/:id', 'Customer profile', 'CustomerProfile', 'Profile, addresses and history.', undefined, '/customers'],
         ['/customers/:id/edit', 'Edit customer', 'CustomerForm', 'Update contact and account details.', undefined, '/customers'],
       ]),
-      section('Enquiries', enquiries, 'Enquiries', [
+      section('Enquiries & complaints', enquiries, 'Enquiries', [
         ['/enquiries', 'Enquiries', 'Enquiries', 'Interest only. An enquiry is not a pickup request or an order.'],
         ['/enquiries/follow-ups', 'Follow-ups', 'FollowUps', 'Enquiries waiting for a call back.'],
+        ['/complaints', 'Complaints', 'Complaints', 'What customers report in their app. Your answer is shown to them there.'],
+        ['/complaints/:id', 'Complaint', 'Complaints', 'What customers report in their app. Your answer is shown to them there.', undefined, '/complaints'],
       ]),
       section('Pickups', pickups, 'Pickups', [
         ['/pickups', 'Pickup requests', 'PickupRequests', 'Requests for collection. An order is created only after Hub intake.'],
@@ -154,6 +156,7 @@ export const MILESTONES: NavMilestone[] = [
         ['/finance/invoices/:id', 'Invoice details', 'InvoiceDetails', 'Invoice, tax snapshot and payments.', undefined, '/finance/invoices'],
         ['/finance/gst', 'GST billing', 'GstBilling', 'GST configuration and the tax recorded on each invoice.'],
         ['/finance/payments', 'Payments', 'Payments', 'Every receipt, by method and reference.'],
+        ['/finance/online', 'Online payments', 'OnlinePayments', 'Payments customers made from a link or the app.'],
         ['/finance/split-payments', 'Partial & split payments', 'SplitPayments', 'Invoices paid in parts or by more than one method.'],
         ['/finance/receivables', 'Receivables', 'Receivables', 'Who owes what, and for how long.'],
         ['/finance/prepaid', 'Prepaid accounts', 'PrepaidAccounts', 'Retail balances. A liability until redeemed.'],
@@ -201,7 +204,7 @@ export const MILESTONES: NavMilestone[] = [
         ['/reports/finance', 'Finance', 'FinanceReport', 'Revenue, collections, liabilities and expenses by city.'],
         ['/reports/localities', 'Locality & PIN code', 'LocalityReport', 'Where demand comes from.'],
         ['/reports/expansion', 'Demand & expansion', 'ExpansionReport', 'Evidence for where the next Spoke could open.'],
-        ['/reports/exports', 'Export requests', 'Exports', 'XLSX and PDF requests with their filters.'],
+        ['/reports/exports', 'Downloads', 'Exports', 'Full CSV files for any dates.'],
       ]),
       section('SLA & notifications', sla, 'SLA & notifications', [
         ['/sla', 'SLA dashboard', 'SlaDashboard', 'Time limits by stage and what is running late.'],
@@ -215,7 +218,7 @@ export const MILESTONES: NavMilestone[] = [
       section('Integrations', integrations, 'Integrations', [
         ['/integrations/whatsapp', 'WhatsApp Business', 'WhatsAppConfig', 'Washinton’s own business account and number.'],
         ['/integrations/payment', 'Payment gateway', 'PaymentConfig', 'One Washinton merchant account.'],
-        ['/integrations/maps', 'Google Maps', 'MapsConfig', 'Address lookup, coverage and rider navigation.'],
+        ['/integrations/maps', 'Google Maps', 'MapsConfig', 'Directions for riders and the rider’s last position.'],
       ]),
       section('Security & system', security, 'Security', [
         ['/security', 'Security dashboard', 'SecurityDashboard', 'Sign-ins, MFA coverage and sensitive activity.'],
@@ -224,8 +227,8 @@ export const MILESTONES: NavMilestone[] = [
         ['/security/audit', 'Audit logs', 'AuditLogs', 'Who changed what, when and why.'],
         ['/security/permission-audit', 'Permission audit', 'PermissionAudit', 'Access each employee holds and reviews still due.'],
         ['/security/accounts', 'Accounts', 'Accounts', 'Suspend, reinstate or deactivate access.'],
-        ['/security/backups', 'Backup & recovery', 'Backups', 'Backup runs, restore tests and recovery targets.'],
-        ['/security/system', 'System configuration', 'SystemConfig', 'Regional, refresh, retention and offline settings.'],
+        ['/security/backups', 'Backup & recovery', 'Backups', 'Backup status and recovery targets.'],
+        ['/security/system', 'System configuration', 'SystemConfig', 'Rules built into the server.'],
       ]),
     ],
   },

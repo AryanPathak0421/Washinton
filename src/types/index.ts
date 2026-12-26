@@ -1,7 +1,7 @@
 import type { City, CompanySettings, Employee, Holiday, Location, PlaceHours, RolePolicy, WorkingDay } from './administration'
-import type { Address, Customer, Enquiry, Order, PickupRequest, Quotation } from './customers'
+import type { Address, Complaint, Customer, Enquiry, Order, PickupRequest, Quotation } from './customers'
 import type { CashClosing, CreditNote, Delivery, Expense, GoodsReceipt, Invoice, Item, Payment, PrepaidTxn, PurchaseOrder, Refund, StockBalance, StockMovement, StockTransfer, Supplier } from './operations'
-import type { AppNotification, AuditLog, BackupRun, ExportJob, Integration, LoginEvent, NotificationRule, Session, SlaRule, SystemSetting } from './platform'
+import type { AppNotification, AuditLog, LoginEvent, NotificationRule, Session, SlaRule, WorkItem } from './platform'
 import type { Bag, CustomStage, Garment, Machine, Transfer, WashBatch } from './production'
 
 export * from './administration'
@@ -10,7 +10,7 @@ export * from './production'
 export * from './operations'
 export * from './platform'
 
-/** Every collection held by the client store. Each maps to one future REST resource. */
+/** Every collection held by the client store, as GET /api/panel/data sends it. */
 export interface Collections {
   cities: City
   locations: Location
@@ -23,6 +23,7 @@ export interface Collections {
   customers: Customer
   addresses: Address
   enquiries: Enquiry
+  complaints: Complaint
   pickups: PickupRequest
   orders: Order
   quotations: Quotation
@@ -52,11 +53,8 @@ export interface Collections {
   auditLogs: AuditLog
   sessions: Session
   loginEvents: LoginEvent
-  backups: BackupRun
   slaRules: SlaRule
-  integrations: Integration
-  systemSettings: SystemSetting
-  exportJobs: ExportJob
+  workItems: WorkItem
 }
 export type CollectionKey = keyof Collections
 export type Dataset = { [K in CollectionKey]: Collections[K][] }

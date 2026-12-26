@@ -1,0 +1,65 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Public Sans Variable', ui-sans-serif, system-ui, sans-serif;
+
+  /* The same navy and blue as the staff panel */
+  --color-brand-50: #eff5fc;
+  --color-brand-100: #dce9f8;
+  --color-brand-200: #bcd5f1;
+  --color-brand-300: #8db7e5;
+  --color-brand-500: #2f73bf;
+  --color-brand-600: #1f5fae;
+  --color-brand-700: #1b4d8e;
+  --color-brand-900: #12305a;
+  --color-brand-950: #0c203e;
+
+  --color-canvas: #f3f6fa;
+  --color-line: #e0e6ee;
+  --color-line-strong: #c6d0dc;
+  --color-ink: #16202e;
+  --color-ink-soft: #46536a;
+  --color-ink-mute: #5f6c82;
+}
+
+@layer base {
+  * { border-color: var(--color-line); -webkit-tap-highlight-color: transparent; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-canvas font-sans text-[15px] leading-normal text-ink antialiased; overscroll-behavior-y: none; }
+  button:not(:disabled), [role='button'], summary { cursor: pointer; }
+  /* Below 16px, iPhones zoom into the page when a field is tapped. */
+  input, textarea, select { font-size: 16px; }
+  :focus-visible { outline: 2px solid var(--color-brand-500); outline-offset: 2px; }
+  h1, h2, h3 { text-wrap: balance; }
+}
+
+@layer utilities {
+  /* A phone in the hand, or a tablet on the packing table */
+  .frame { max-width: 28rem; }
+  @media (min-width: 768px) { .frame { max-width: 44rem; } }
+  .tnum { font-variant-numeric: tabular-nums; }
+  .scroll-none { scrollbar-width: none; }
+  .scroll-none::-webkit-scrollbar { display: none; }
+  .safe-top { padding-top: env(safe-area-inset-top); }
+  .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+}
+
+@keyframes rise { from { transform: translateY(100%); } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes shimmer { 50% { opacity: 0.45; } }
+.anim-rise { animation: rise 200ms cubic-bezier(0.2, 0.8, 0.3, 1); }
+.anim-fade { animation: fade 150ms ease-out; }
+.anim-shimmer { animation: shimmer 1.4s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* Only the labels go to the printer. */
+@media print {
+  @page { margin: 5mm; }
+  body { background: #fff; }
+  body *:not(:has(.labels), .labels, .labels *) { display: none !important; }
+  .labels { display: flex; flex-wrap: wrap; gap: 4mm; }
+  .label { break-inside: avoid; }
+}

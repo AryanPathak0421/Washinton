@@ -1,15 +1,18 @@
 /**
- * Client-side data layer.
- *
- * Holds the demonstration dataset in memory and exposes it through a small
- * resource API (all / get / insert / update / remove). Each collection maps to
- * one future REST resource, so connecting the backend means replacing the
- * bodies here and in the domain services, not the pages. Changes reset on reload.
+ * What the server last sent, held in memory. Pages read from here; the services
+ * change it by calling the backend, which is asked for everything again after a save.
  */
-import { seedDataset } from '@/data'
 import type { CollectionKey, Collections, Dataset } from '@/types'
+import { call, once } from './api'
+import { load } from './session'
 
-let state: Dataset = seedDataset
+export { RuleError, rule } from './api'
+
+const KEYS = ['cities', 'locations', 'employees', 'rolePolicies', 'workingDays', 'placeHours', 'holidays', 'company', 'customers', 'addresses', 'enquiries', 'complaints', 'pickups', 'orders', 'quotations', 'garments', 'bags', 'transfers', 'machines', 'customStages', 'batches', 'deliveries', 'invoices', 'payments', 'prepaidTxns', 'expenses', 'refunds', 'creditNotes', 'cashClosings', 'items', 'stock', 'suppliers', 'purchaseOrders', 'goodsReceipts', 'stockTransfers', 'stockMovements', 'notifications', 'notificationRules', 'auditLogs', 'sessions', 'loginEvents', 'slaRules', 'workItems'] as const satisfies readonly CollectionKey[]
+const empty = () => Object.fromEntries(KEYS.map((k) => [k, []])) as unknown as Dataset
+
+let state = empty()
+let saving = 0
 const listeners = new Set<() => void>()
 const emit = () => listeners.forEach((l) => l())
 
@@ -17,35 +20,23 @@ export const subscribe = (listener: () => void) => {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
 }
-
-function write<K extends CollectionKey>(key: K, rows: Collections[K][]) {
-  state = { ...state, [key]: rows }
-  emit()
-}
+export const replaceAll = (data: Dataset | null) => { state = data ? { ...empty(), ...data } : empty(); emit() }
+export const isSaving = () => saving > 0
 
 export const db = {
   all: <K extends CollectionKey>(key: K): Collections[K][] => state[key],
   get: <K extends CollectionKey>(key: K, id: string | null | undefined): Collections[K] | undefined => (state[key] as { id: string }[]).find((r) => r.id === id) as Collections[K] | undefined,
-  insert<K extends CollectionKey>(key: K, row: Collections[K]) { write(key, [row, ...(state[key] as Collections[K][])]); return row },
-  update<K extends CollectionKey>(key: K, id: string, patch: Partial<Collections[K]>) {
-    write(key, state[key].map((r) => ((r as { id: string }).id === id ? { ...r, ...patch } : r)) as Collections[K][])
-  },
-  updateWhere<K extends CollectionKey>(key: K, match: (r: Collections[K]) => boolean, patch: Partial<Collections[K]> | ((r: Collections[K]) => Partial<Collections[K]>)) {
-    write(key, state[key].map((r) => (match(r) ? { ...r, ...(typeof patch === 'function' ? patch(r) : patch) } : r)))
-  },
-  remove<K extends CollectionKey>(key: K, id: string) { write(key, state[key].filter((r) => (r as { id: string }).id !== id)) },
 }
 
-/** Raised when an action would break an approved business rule. */
-export class RuleError extends Error {}
-export function rule(ok: unknown, message: string): asserts ok {
-  if (!ok) throw new RuleError(message)
+/** Sends a change, then loads the new data. Resolves with the server's answer once the screens are up to date. */
+export async function save<T = unknown>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
+  saving++; emit()
+  try {
+    const result = await call<T>(method, path, body)
+    // The change is saved even if this load fails; the next one catches up.
+    await load().catch(() => {})
+    return result
+  } finally { saving--; emit() }
 }
-
-export const newId = () => crypto.randomUUID()
-/** Next human-readable number, e.g. nextCode('expenses', 'EXP', 4) → EXP-0481. */
-export function nextCode<K extends CollectionKey>(key: K, prefix: string, width = 4) {
-  const max = (state[key] as { code?: string | null }[]).reduce((m, r) => Math.max(m, Number(r.code?.match(/(\d+)(?:-V\d+)?$/)?.[1] ?? 0)), 0)
-  return `${prefix}-${String(max + 1).padStart(width, '0')}`
-}
-export const nowIso = () => new Date().toISOString()
+/** For new records and money: a repeated send is recorded only once. */
+export const saveOnce = <T = unknown>(path: string, body: object) => once(path, body, (b) => save<T>('POST', path, b))

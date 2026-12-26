@@ -55,7 +55,7 @@ export interface Employee {
   mfaEnabled: boolean
   accessReviewed: boolean
   /** Rider profile. Populated only for the Rider role. */
-  rider?: { vehicle: string; onDuty: boolean; workStartedAt: string | null; cashInHand: number }
+  rider?: { vehicle: string; onDuty: boolean; workStartedAt: string | null; cashInHand: number; /** Last position from the rider's phone, only while on duty. */ position: { lat: number; lng: number; at: string } | null }
 }
 
 export const PERMISSION_ACTIONS = ['view', 'create', 'edit', 'approve', 'delete', 'export'] as const
@@ -110,4 +110,8 @@ export interface CompanySettings {
   cgstRate: number | null
   sgstRate: number | null
   pickupChargePolicy: string
+  /** Customers see the price of each item in a quotation, not only the total. */
+  showItemPrices: boolean
+  /** Open days from the approval of a quotation to the promised date. Null: staff set the date themselves. */
+  promiseDays: number | null
 }

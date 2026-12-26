@@ -44,7 +44,7 @@ export function Dashboard() {
 
   return (
     <Page title={cityId === 'all' ? 'Company dashboard' : `${label} dashboard`} description={location ? (isSpoke ? `Collection point. Garments are processed at ${hub(locations.find((l) => l.cityId === cityId && l.type === 'Hub')?.id)?.name}.` : `Processing Hub for ${city?.name}.`) : cityId === 'all' ? 'All cities, Hubs and Spokes.' : `${city?.name}: the Hub and every Spoke.`}
-      actions={<><UpdatedAt now={now} refresh={refresh} /><DateRangePicker value={range} onChange={setRange} allowAll={false} /><ExportButton name="Dashboard" module="Dashboard" rows={inPeriod.length} filters={rangeLabel(range)} /></>}>
+      actions={<><UpdatedAt now={now} refresh={refresh} /><DateRangePicker value={range} onChange={setRange} allowAll={false} /><ExportButton name="Dashboard" module="Dashboard" filters={rangeLabel(range)} table={() => [[cityId === 'all' ? 'City' : 'Location', ...(showMoney ? ['Revenue'] : []), 'Orders', 'Open now', 'Overdue'], ...performance.map((p) => [p.name, ...(showMoney ? [revenueOf(p.list)] : []), p.list.length, p.open, p.late])]} /></>}>
       {overdue.length > 0 && (
         <Link to="/sla/overdue" className="flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-red-900 hover:border-red-300"><AlertTriangle className="size-5 shrink-0" aria-hidden /><span className="flex-1"><strong className="font-semibold">{plural(overdue.length, 'task')} overdue.</strong> Most affected: {Object.entries(overdue.reduce<Record<string, number>>((a, w) => ({ ...a, [w.stage]: (a[w.stage] ?? 0) + 1 }), {})).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([s, n]) => `${s.toLowerCase()} (${n})`).join(', ')}.</span><span className="font-medium whitespace-nowrap underline">View tasks</span></Link>
       )}
@@ -52,13 +52,13 @@ export function Dashboard() {
         ...(showMoney ? [{ label: 'Total revenue', value: inr(revenueOf(inPeriod)), hint: rangeLabel(range), icon: IndianRupee, to: can('Reports') ? '/reports/revenue' : undefined }] : []),
         { label: 'Total orders', value: number(inPeriod.length), hint: rangeLabel(range), icon: PackageSearch, to: '/orders' },
         { label: 'Total customers', value: number(customersServed), hint: 'Ordered in this period', icon: Users, to: can('Customers') ? '/customers' : undefined },
-        { label: 'Pending pickups', value: pickups.filter((p) => ['Requested', 'Assigned', 'On the way', 'Failed attempt'].includes(p.status)).length, hint: plural(pickups.filter((p) => p.status === 'Requested').length, 'unassigned', 'unassigned'), icon: Truck, to: can('Pickups') ? '/pickups' : undefined },
-        { label: 'Pending deliveries', value: deliveries.filter((d) => d.status !== 'Delivered').length, hint: plural(deliveries.filter((d) => d.status === 'Failed attempt').length, 'failed attempt'), icon: Truck, to: can('Delivery') ? '/delivery' : undefined },
+        ...(can('Pickups') ? [{ label: 'Pending pickups', value: pickups.filter((p) => ['Requested', 'Assigned', 'On the way', 'Failed attempt'].includes(p.status)).length, hint: plural(pickups.filter((p) => p.status === 'Requested').length, 'unassigned', 'unassigned'), icon: Truck, to: can('Pickups') ? '/pickups' : undefined }] : []),
+        ...(can('Delivery') ? [{ label: 'Pending deliveries', value: deliveries.filter((d) => d.status !== 'Delivered').length, hint: plural(deliveries.filter((d) => d.status === 'Failed attempt').length, 'failed attempt'), icon: Truck, to: can('Delivery') ? '/delivery' : undefined }] : []),
         { label: 'In production', value: count('In Production', 'Packing'), hint: 'Orders on the floor', icon: Shirt, to: can('Production') ? '/production' : undefined },
-        { label: 'QC pending', value: garments.filter((g) => g.stage === 'QC').length, hint: 'Garments', icon: ClipboardCheck, to: can('Quality control') ? '/production/qc' : undefined },
+        ...(can('Garments') ? [{ label: 'QC pending', value: garments.filter((g) => g.stage === 'QC').length, hint: 'Garments', icon: ClipboardCheck, to: can('Quality control') ? '/production/qc' : undefined }] : []),
         { label: 'Ready for dispatch', value: count('Ready'), hint: 'Orders', icon: PackageCheck, to: can('Production') ? '/production/ready' : undefined },
-        ...(showMoney ? [{ label: 'Outstanding payments', value: inr(outstanding), hint: 'On issued invoices', icon: Banknote, to: can('Billing') ? '/finance/receivables' : undefined }] : []),
-        { label: 'Low stock alerts', value: lowStock.length, hint: 'At or below minimum', icon: Boxes, to: can('Inventory') ? '/inventory/stock' : undefined, tone: lowStock.length ? 'amber' as const : undefined },
+        ...(can('Billing') ? [{ label: 'Outstanding payments', value: inr(outstanding), hint: 'On issued invoices', icon: Banknote, to: '/finance/receivables' }] : []),
+        ...(can('Inventory') ? [{ label: 'Low stock alerts', value: lowStock.length, hint: 'At or below minimum', icon: Boxes, to: can('Inventory') ? '/inventory/stock' : undefined, tone: lowStock.length ? 'amber' as const : undefined }] : []),
       ]} />
 
       <div className="grid gap-5 xl:grid-cols-3">

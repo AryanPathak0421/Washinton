@@ -61,7 +61,6 @@ export function Sidebar({ collapsed, onExpand, onNavigate, onClose }: { collapse
           )
         })}
       </div>
-      <p className="border-t px-4 py-3 text-xs text-ink-mute">Demonstration data. Changes reset when you reload.</p>
     </nav>
   )
 }

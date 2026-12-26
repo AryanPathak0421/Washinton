@@ -11,8 +11,7 @@ import { Button, Card, Checkbox, EmptyState, Field, IconButton, Notice, Progress
 import { StatusBadge, TagId } from '@/components/ui/status'
 import { useCan, useCollection, useLookup, useCurrentEmployee, useNow, usePlaceName, useScope, useScoped, useStages, type StageColumn } from '@/hooks/useData'
 import { Page } from '@/layouts/Page'
-import { advanceGarments, approvedQuote, awaitsBatch, canEnterSection, cancelBatch, completeBatch, createBatch, incompatible, isFloorStage, issueQr, markReady, moveToSection, nextStage, packingState, passQc, removeSection, saveSection, startBatch, weightOf } from '@/services/production.service'
-import { db, newId, rule } from '@/services/store'
+import { advanceGarments, awaitsBatch, canEnterSection, cancelBatch, completeBatch, createBatch, incompatible, isFloorStage, issueQr, markReady, moveToSection, nextStage, packingState, passQc, PROGRAMMES, removeSection, saveMachine, saveSection, startBatch, suits, weightOf } from '@/services/production.service'
 import { SECTION_PLACES, type CustomStage, type Garment, type Machine, type PermissionAction, type PermissionModule, type ProductionStage } from '@/types'
 import { ago, date, dateTime, duration, kg, minutesSince, plural } from '@/utils/format'
 import { groupBy, isOpen, sum } from '@/utils/metrics'
@@ -33,7 +32,7 @@ export function ProductionDashboard() {
   const oldest = stages.filter((s) => s !== 'Ready').map((s) => { const l = at(s); return { s, n: l.length, mins: l.length ? Math.max(...l.map((g) => minutesSince(g.stageSince, now))) : 0 } }).filter((x) => x.n).sort((a, b) => b.mins - a.mins)
   return (
     <Page actions={<UpdatedAt now={now} refresh={refresh} />}><SpokeNotice />
-      <Stats items={[{ label: 'On the floor', value: garments.filter((g) => isFloorStage(g.stage)).length, hint: 'Garments', to: '/production/stages' }, { label: 'Waiting for QC', value: at('QC').length, to: '/production/qc' }, { label: 'QC failed', value: garments.filter((g) => g.qcStatus === 'Failed').length, to: '/production/reprocessing', tone: 'red' }, { label: 'Wash load now', value: kg(load), hint: `of ${kg(capacity)} washer capacity` }]} />
+      <Stats items={[{ label: 'On the floor', value: garments.filter((g) => isFloorStage(g)).length, hint: 'Garments', to: '/production/stages' }, { label: 'Waiting for QC', value: at('QC').length, to: '/production/qc' }, { label: 'QC failed', value: garments.filter((g) => g.qcStatus === 'Failed').length, to: '/production/reprocessing', tone: 'red' }, { label: 'Wash load now', value: kg(load), hint: `of ${kg(capacity)} washer capacity` }]} />
       <div className="grid gap-5 xl:grid-cols-3">
         <ChartCard className="xl:col-span-2" title="Garments by stage" kind="bar" data={stages.map((s) => ({ stage: s, garments: at(s).length }))} x="stage" xLabel="Stage" series={[{ key: 'garments', label: 'Garments', color: 'var(--chart-1)' }]} />
         <Card title="Longest waits" description="Oldest garment in each stage">{oldest.length ? <ul className="divide-y">{oldest.map((x) => <li key={x.s} className="flex items-center justify-between py-2.5 first:pt-0"><TwoLine top={x.s} bottom={`${x.n} garments`} /><span className="tnum font-semibold">{duration(x.mins)}</span></li>)}</ul> : <EmptyState title="The floor is clear" />}</Card>
@@ -51,7 +50,7 @@ function MachineLoad({ m }: { m: Machine }) {
 }
 
 /** `group` lets one tick choose every row of the same order. */
-interface Candidate { id: string; title: string; detail: string; group?: string; run: () => void }
+interface Candidate { id: string; title: string; detail: string; group?: string; run: () => Promise<unknown> }
 interface AddConfig { from: string; verb: string; empty: string; link: [string, string]; permission: [PermissionModule, PermissionAction] }
 /** What brings work into each stage. Every option runs the same rule as that stage's own screen. */
 const ADD: Record<ProductionStage, AddConfig> = {
@@ -68,15 +67,15 @@ const configOf = (c: StageColumn) => (c.custom ? sectionConfig(c.custom) : ADD[c
 function useCandidates({ name: stage, custom }: StageColumn): Candidate[] {
   const garments = useFloor(), orders = useScoped('orders'), batches = useScoped('batches'), order = useLookup('orders'), machine = useLookup('machines')
   const size = (list: Garment[]) => `${plural(list.length, 'garment')}, ${kg(sum(list, (g) => g.weightKg))}`
-  const byOrder = (list: Garment[], from: (l: Garment[]) => string): Candidate[] => [...groupBy(list, (g) => g.orderId)].map(([id, l]) => ({ id, title: order(id)!.code, detail: `${size(l)}, ${from(l)}`, run: () => { advanceGarments(l) } }))
+  const byOrder = (list: Garment[], from: (l: Garment[]) => string): Candidate[] => [...groupBy(list, (g) => g.orderId)].map(([id, l]) => ({ id, title: order(id)!.code, detail: `${size(l)}, ${from(l)}`, run: () => advanceGarments(l) }))
   const batchRows = (status: 'Building' | 'Running', run: typeof startBatch) => batches.filter((b) => b.status === status).map((b) => ({ id: b.id, title: b.code, detail: `${plural(b.garmentIds.length, 'garment')}, ${kg(weightOf(b.garmentIds))}, ${machine(b.machineId)?.name ?? 'no machine assigned'}`, run: () => run(b) }))
   // A garment already in a batch leaves sorting with that batch.
   const into = garments.filter((g) => !g.batchId && nextStage(g) === stage)
   if (custom) return garments.filter((g) => canEnterSection(g, custom)).sort((a, b) => a.orderId.localeCompare(b.orderId)).map((g) => ({ id: g.id, group: order(g.orderId)?.code, title: g.code!, detail: `${g.type}, ${g.colour.toLowerCase()}, ${g.service}`, run: () => moveToSection(custom, [g]) }))
   switch (stage) {
-    case 'Sorting': return orders.filter((o) => ['Inspection', 'Awaiting Approval', 'In Production'].includes(o.stage) && approvedQuote(o.id)).flatMap((o) => {
+    case 'Sorting': return orders.filter((o) => ['Inspection', 'Awaiting Approval', 'In Production'].includes(o.stage) && o.approved).flatMap((o) => {
       const list = garments.filter((g) => g.orderId === o.id && !g.code && g.stage !== 'Held')
-      return list.length && list.every((g) => g.inspected) ? [{ id: o.id, title: o.code, detail: size(list), run: () => { issueQr(o) } }] : []
+      return list.length && list.every((g) => g.inspected) ? [{ id: o.id, title: o.code, detail: size(list), run: () => issueQr(o) }] : []
     })
     case 'Washing': return batchRows('Building', startBatch)
     case 'Drying': return batchRows('Running', completeBatch)
@@ -92,7 +91,8 @@ function AddToStage({ stage, onClose, onAdded }: { stage: StageColumn; onClose: 
   if (building) return <BatchBuilder onClose={() => setBuilding(false)} />
   const build = stage.name === 'Washing' && can('Production', 'create') && <Button icon={Plus} onClick={() => setBuilding(true)}>Build batch</Button>
   const pick = (list: string[], on: boolean) => setIds(on ? [...new Set([...ids, ...list])] : ids.filter((i) => !list.includes(i)))
-  const add = () => { if (attempt(() => chosen.forEach((r) => r.run()), `${chosen.length} added to ${name}.`)) { onAdded(); onClose() } }
+  // One after the other, so a refusal names the row that caused it and the earlier ones stay done.
+  const add = async () => { if (await attempt(async () => { for (const r of chosen) await r.run() }, `${chosen.length} added to ${name}.`)) { onAdded(); onClose() } }
   return (
     <Modal title={`Add to ${name}`} subtitle={c.from} onClose={onClose} footer={<>{rows.length > 0 && build}<Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!chosen.length} onClick={add}>{c.verb}{chosen.length > 0 && ` (${chosen.length})`}</Button></>}>
       {rows.length ? [...groupBy(rows, (r) => r.group ?? '')].map(([group, list]) => (
@@ -130,7 +130,7 @@ export function StageBoard() {
   }
   const moving = garments.filter((g) => selected.includes(g.id) && nextStage(g))
   return (
-    <Page actions={<>{manage && <Button icon={Plus} onClick={() => setSection('new')}>Add section</Button>}{can('Production', 'edit') && <Button variant="primary" disabled={!moving.length} onClick={() => attempt(() => { advanceGarments(moving) }, `${moving.length} garments moved to the next stage.`) && setSelected([])}>Move {moving.length || ''} to next stage</Button>}</>}><SpokeNotice />
+    <Page actions={<>{manage && <Button icon={Plus} onClick={() => setSection('new')}>Add section</Button>}{can('Production', 'edit') && <Button variant="primary" disabled={!moving.length} onClick={async () => { if (await attempt(() => advanceGarments(moving), `${plural(moving.length, 'garment')} moved to the next stage.`)) setSelected([]) }}>Move {moving.length || ''} to next stage</Button>}</>}><SpokeNotice />
       <Notice>Use Add on a stage to bring in the work that is ready for it. Washing moves by batch, QC by garment, and packing by scan. You can also tick orders here and move them to the next stage.</Notice>
       <div className="scroll-slim -mx-3.5 flex snap-x gap-3 overflow-x-auto px-3.5 pb-3 sm:mx-0 sm:px-0">
         {stages.map((column) => {
@@ -168,7 +168,6 @@ export function StageBoard() {
   )
 }
 
-const PROGRAMMES = ['Normal 40°', 'Delicate 30°', 'Whites 60°']
 export function Batches() {
   const batches = useScoped('batches'), machine = useLookup('machines'), garment = useLookup('garments'), can = useCan(), { attempt, confirm } = useFeedback(), [add, setAdd] = useState(false), [open, setOpen] = useState<string | null>(null), { location } = useScope()
   const b = batches.find((x) => x.id === open)
@@ -188,11 +187,11 @@ function BatchBuilder({ onClose }: { onClose: () => void }) {
   const clash = (g: Garment) => incompatible(g, programme)
   const available = garments.filter((g) => g.hubId === hubId)
   return (
-    <Modal size="lg" title="Build washing batch" subtitle="Garments from different orders can share a batch when they are compatible" onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!ids.length || over} onClick={() => attempt(() => createBatch({ hubId, machineId, programme, garmentIds: ids }), 'Batch created. Start the wash when the machine is loaded.') && onClose()}>Create batch</Button></>}>
+    <Modal size="lg" title="Build washing batch" subtitle="Garments from different orders can share a batch when they are compatible" onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!ids.length || over} onClick={async () => { if (await attempt(() => createBatch({ machineId, programme, garmentIds: ids }), 'Batch created. Start the wash when the machine is loaded.')) onClose() }}>Create batch</Button></>}>
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
         <Field label="Hub" htmlFor="b-hub"><Select id="b-hub" value={hubId} onChange={(e) => { setHub(e.target.value); setIds([]); setMachine('') }} options={hubs.map((h) => ({ value: h.id, label: h.name }))} /></Field>
-        <Field label="Programme" htmlFor="b-prog"><Select id="b-prog" value={programme} onChange={(e) => { const p = e.target.value; setProgramme(p); setIds(ids.filter((i) => { const g = available.find((x) => x.id === i); return g && !incompatible(g, p) })) }} options={PROGRAMMES} /></Field>
-        <Field label="Machine" htmlFor="b-mach"><Select id="b-mach" placeholder="Assign later" value={machineId} onChange={(e) => setMachine(e.target.value)} options={machines.filter((m) => m.hubId === hubId).map((m) => ({ value: m.id, label: `${m.name}, ${m.capacityKg} kg${m.status === 'Available' ? '' : ` (${m.status.toLowerCase()})`}`, disabled: m.status === 'Maintenance' }))} /></Field>
+        <Field label="Programme" htmlFor="b-prog"><Select id="b-prog" value={programme} onChange={(e) => { const p = e.target.value; setProgramme(p); if (machine && !suits(machine, p)) setMachine(''); setIds(ids.filter((i) => { const g = available.find((x) => x.id === i); return g && !incompatible(g, p) })) }} options={PROGRAMMES} /></Field>
+        <Field label="Machine" htmlFor="b-mach"><Select id="b-mach" placeholder="Assign later" value={machineId} onChange={(e) => setMachine(e.target.value)} options={machines.filter((m) => m.hubId === hubId && suits(m, programme)).map((m) => ({ value: m.id, label: `${m.name}, ${m.capacityKg} kg${m.status === 'Available' ? '' : ` (${m.status.toLowerCase()})`}`, disabled: m.status === 'Maintenance' }))} /></Field>
       </div>
       <div className="mb-4"><div className="mb-1.5 flex justify-between text-[13px]"><span>{ids.length} garments selected</span><span className={`tnum ${over ? 'font-semibold text-red-700' : ''}`}>{kg(load)}{machine && ` of ${kg(machine.capacityKg)}`}</span></div><Progress label="Batch load" value={load} max={machine?.capacityKg ?? Math.max(load, 1)} tone={over ? 'bad' : 'brand'} />{over && <p className="mt-1.5 text-[13px] text-red-700">Above the rated capacity. Remove garments or choose a larger machine.</p>}</div>
       <DataTable embedded key={hubId} rows={available} pageSize={10} emptyTitle="No sorted garments at this Hub" selection={{ ids, onChange: setIds, disabled: clash }} columns={[{ key: 'c', header: 'Garment ID', cell: (g) => <TagId>{g.code}</TagId>, mobile: 'title' }, { key: 'o', header: 'Order', cell: (g) => <OrderLink id={g.orderId} /> }, { key: 't', header: 'Garment', cell: (g) => `${g.type}, ${g.colour.toLowerCase()}`, sort: (g) => g.colour }, { key: 'r', header: 'Care', cell: (g) => (g.careRestriction ? <span className={clash(g) ? 'text-red-700' : ''}>{g.careRestriction}{clash(g) && ', not compatible'}</span> : '—') }, { key: 'w', header: 'Weight', align: 'right', cell: (g) => kg(g.weightKg), sort: (g) => g.weightKg }]} />
@@ -205,8 +204,8 @@ export function Machines() {
   const edit = dialog === 'new' ? undefined : dialog
   return (
     <Page actions={can('Production', 'approve') && <Button variant="primary" icon={Plus} onClick={() => setDialog('new')}>Add machine</Button>}><SpokeNotice />
-      <DataTable rows={rows} searchText={(m) => `${m.name} ${m.code}`} searchPlaceholder="Machine or code" filters={[{ key: 't', label: 'Type', options: ['Washer', 'Dryer', 'Iron station', 'Dry-clean unit'], match: (m, v) => m.type === v }, { key: 's', label: 'Status', options: ['Available', 'Running', 'Maintenance'], match: (m, v) => m.status === v }]} exportAs={{ name: 'Machine register', module: 'Production' }} columns={[{ key: 'n', header: 'Machine', cell: (m) => <TwoLine top={m.name} bottom={m.code} />, sort: (m) => m.name, mobile: 'title' }, { key: 't', header: 'Type', cell: (m) => m.type }, { key: 'h', header: 'Hub', cell: (m) => place(m.hubId), sort: (m) => place(m.hubId) }, { key: 'c', header: 'Rated capacity', align: 'right', cell: (m) => kg(m.capacityKg), sort: (m) => m.capacityKg }, { key: 'l', header: 'Load now', cell: (m) => { const b = batches.find((x) => x.machineId === m.id && x.status === 'Running'), w = b ? weightOf(b.garmentIds) : 0; return <span className="block min-w-24"><span className="tnum mb-1 block text-[13px]">{b ? kg(w) : '—'}</span><Progress label="Load" value={w} max={m.capacityKg} /></span> } }, { key: 's', header: 'Status', cell: (m) => <StatusBadge status={m.status} />, mobile: 'status' }, { key: 'd', header: 'Last service', cell: (m) => date(m.lastServiceOn), sort: (m) => m.lastServiceOn }]} actions={can('Production', 'approve') ? (m) => [{ label: 'Edit', onClick: () => setDialog(m) }] : undefined} emptyTitle="No machines here" />
-      {dialog && <FormDialog title={edit ? `Edit ${edit.name}` : 'Add machine'} subtitle="Machines can only be placed at a Hub" fields={[{ name: 'name', label: 'Name', required: true }, { name: 'code', label: 'Code', required: true }, { name: 'type', label: 'Type', type: 'select', options: ['Washer', 'Dryer', 'Iron station', 'Dry-clean unit'], required: true }, { name: 'hubId', label: 'Hub', type: 'select', options: hubs.map((h) => ({ value: h.id, label: h.name })), required: true }, { name: 'capacityKg', label: 'Rated capacity (kg)', type: 'number', min: 1, required: true, help: 'Batches cannot exceed this.' }, { name: 'status', label: 'Status', type: 'select', options: ['Available', 'Maintenance', ...(edit?.status === 'Running' ? ['Running'] : [])], required: true }, { name: 'lastServiceOn', label: 'Last service', type: 'date', required: true }]} defaults={edit ?? { status: 'Available' }} submitLabel={edit ? 'Save machine' : 'Add machine'} success="Machine saved." onClose={() => setDialog(null)} onSubmit={(v) => { const hub = hubs.find((h) => h.id === v.hubId); rule(hub, 'Choose a Hub.'); rule(!edit || edit.status !== 'Running' || v.status === 'Running', 'Finish the running batch first.'); const row = { name: v.name, code: v.code, type: v.type, hubId: hub.id, cityId: hub.cityId, capacityKg: v.capacityKg, status: v.status, lastServiceOn: v.lastServiceOn }; if (edit) db.update('machines', edit.id, row); else db.insert('machines', { id: newId(), ...row }) }} />}
+      <DataTable rows={rows} searchText={(m) => `${m.name} ${m.code}`} searchPlaceholder="Machine or code" filters={[{ key: 't', label: 'Type', options: ['Washer', 'Dryer', 'Iron station', 'Dry-clean unit'], match: (m, v) => m.type === v }, { key: 's', label: 'Status', options: ['Available', 'Running', 'Maintenance'], match: (m, v) => m.status === v }]} exportAs={{ name: 'Machine register', module: 'Production' }} columns={[{ key: 'n', header: 'Machine', cell: (m) => <TwoLine top={m.name} bottom={m.code} />, sort: (m) => m.name, mobile: 'title' }, { key: 't', header: 'Type', cell: (m) => m.type }, { key: 'h', header: 'Hub', cell: (m) => place(m.hubId), sort: (m) => place(m.hubId) }, { key: 'c', header: 'Rated capacity', align: 'right', cell: (m) => kg(m.capacityKg), sort: (m) => m.capacityKg }, { key: 'l', header: 'Load now', cell: (m) => { const b = batches.find((x) => x.machineId === m.id && x.status === 'Running'), w = b ? weightOf(b.garmentIds) : 0; return <span className="block min-w-24"><span className="tnum mb-1 block text-[13px]">{b ? kg(w) : '—'}</span><Progress label="Load" value={w} max={m.capacityKg} /></span> } }, { key: 's', header: 'Status', cell: (m) => <StatusBadge status={m.status} />, mobile: 'status' }, { key: 'd', header: 'Last service', cell: (m) => date(m.lastServiceOn), sort: (m) => m.lastServiceOn ?? '' }]} actions={can('Production', 'approve') ? (m) => [{ label: 'Edit', onClick: () => setDialog(m) }] : undefined} emptyTitle="No machines here" />
+      {dialog && <FormDialog title={edit ? `Edit ${edit.name}` : 'Add machine'} subtitle="Machines can only be placed at a Hub" fields={[{ name: 'name', label: 'Name', required: true }, { name: 'code', label: 'Code', required: true }, { name: 'type', label: 'Type', type: 'select', options: ['Washer', 'Dryer', 'Iron station', 'Dry-clean unit'], required: true }, { name: 'hubId', label: 'Hub', type: 'select', options: hubs.map((h) => ({ value: h.id, label: h.name })), required: true }, { name: 'capacityKg', label: 'Rated capacity (kg)', type: 'number', min: 1, required: true, help: 'Batches cannot exceed this.' }, { name: 'status', label: 'Status', type: 'select', options: edit?.status === 'Running' ? ['Running'] : ['Available', 'Maintenance'], required: true, help: edit?.status === 'Running' ? 'Finish the running batch before changing this.' : undefined }, { name: 'lastServiceOn', label: 'Last service', type: 'date' }]} defaults={edit ?? { status: 'Available' }} submitLabel={edit ? 'Save machine' : 'Add machine'} success="Machine saved." onClose={() => setDialog(null)} onSubmit={(v) => saveMachine({ name: v.name, code: v.code, type: v.type, hubId: v.hubId, capacityKg: v.capacityKg, maintenance: v.status === 'Maintenance', lastServiceOn: v.lastServiceOn || null }, edit?.id)} />}
     </Page>
   )
 }

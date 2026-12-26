@@ -3,16 +3,15 @@ import { DataTable } from '@/components/data/DataTable'
 import { Stats } from '@/components/data/Stats'
 import { TwoLine } from '@/components/domain/domain'
 import { Drawer, useFeedback } from '@/components/ui/overlay'
-import { Avatar, Button, Card, DescriptionList, Input, Notice, Progress, Select, Switch, Tabs } from '@/components/ui/primitives'
+import { Avatar, Button, Card, DescriptionList, Notice, Progress, Tabs } from '@/components/ui/primitives'
 import { StatusBadge, TagId } from '@/components/ui/status'
-import { useCan, useCollection, useLookup, usePlaceName, useScoped } from '@/hooks/useData'
+import { useCan, useCollection, useLookup, usePlaceName, useScoped, useServer } from '@/hooks/useData'
 import { Page } from '@/layouts/Page'
 import { useEmployeeStatusAction } from '@/modules/foundation/people'
 import { confirmAccessReview } from '@/services/administration.service'
-import { revokeSession, saveSetting, setMfa } from '@/services/platform.service'
-import { PERMISSION_MODULES, type AuditLog, type Employee, type SystemSetting } from '@/types'
-import { ago, dateTime, duration, minutesSince } from '@/utils/format'
-import { groupBy } from '@/utils/metrics'
+import { revokeSession } from '@/services/platform.service'
+import { PERMISSION_MODULES, type AuditLog, type Employee } from '@/types'
+import { ago, dateTime, deviceName, minutesSince } from '@/utils/format'
 
 export function SecurityDashboard() {
   const employees = useCollection('employees').filter((e) => e.status === 'Active'), sessions = useCollection('sessions').filter((s) => s.status === 'Active'), logins = useCollection('loginEvents'), logs = useCollection('auditLogs'), employee = useLookup('employees'), failed = logins.filter((l) => l.result !== 'Success'), mfa = employees.filter((e) => e.mfaEnabled).length, reviews = employees.filter((e) => !e.accessReviewed)
@@ -20,10 +19,9 @@ export function SecurityDashboard() {
     <Page>
       <Stats items={[{ label: 'Active sessions', value: sessions.length, to: '/security/sessions' }, { label: 'Failed sign-ins', value: failed.length, hint: 'In recent attempts', to: '/security/sessions', tone: 'amber' }, { label: 'MFA turned on', value: `${mfa} of ${employees.length}`, to: '/security/mfa' }, { label: 'Access reviews due', value: reviews.length, to: '/security/permission-audit', tone: reviews.length ? 'amber' : undefined }]} />
       <div className="grid items-start gap-5 xl:grid-cols-2">
-        <Card title="Failed sign-ins"><ul className="divide-y">{failed.slice(0, 6).map((l) => <li key={l.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0"><TwoLine top={employee(l.employeeId)?.name} bottom={`${l.device}, ${ago(l.at).toLowerCase()}`} /><StatusBadge status={l.result} /></li>)}</ul></Card>
+        <Card title="Failed sign-ins"><ul className="divide-y">{failed.slice(0, 6).map((l) => <li key={l.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0"><TwoLine top={employee(l.employeeId)?.name} bottom={`${deviceName(l.device)}, ${ago(l.at).toLowerCase()}`} /><StatusBadge status={l.result} /></li>)}</ul></Card>
         <Card title="Sensitive activity" actions={<Button size="sm" to="/security/audit">Audit logs</Button>}><ul className="divide-y">{logs.filter((l) => ['Permission', 'Security', 'Employee', 'Financial', 'Export'].includes(l.area)).slice(0, 6).map((l) => <li key={l.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0"><TwoLine top={l.action} bottom={`${l.actor}, ${l.entity}`} /><span className="text-[13px] whitespace-nowrap text-ink-mute">{ago(l.at)}</span></li>)}</ul></Card>
       </div>
-      <Notice>These figures are demonstration records. Real protection, including access checks on every request, is enforced by the backend.</Notice>
     </Page>
   )
 }
@@ -32,17 +30,17 @@ export function Sessions() {
   return (
     <Page>
       <Tabs value={tab} onChange={setTab} items={[{ value: 'sessions', label: 'Active sessions', count: sessions.filter((s) => s.status === 'Active').length }, { value: 'logins', label: 'Sign-in attempts', count: logins.length }]} />
-      {tab === 'sessions' ? <DataTable key="s" rows={sessions} searchText={(s) => `${employee(s.employeeId)?.name} ${s.device} ${s.place}`} searchPlaceholder="Employee, device or place" filters={[{ key: 'a', label: 'App', options: ['Owner/Admin Panel', 'Store Panel', 'Rider App'], match: (s, v) => s.app === v }, { key: 's', label: 'Status', options: ['Active', 'Revoked'], match: (s, v) => s.status === v }]} columns={[{ key: 'e', header: 'Employee', cell: (s) => <TwoLine top={<>{employee(s.employeeId)?.name}{s.current && <span className="font-normal text-ink-mute"> (you)</span>}</>} bottom={employee(s.employeeId)?.roles.join(', ')} />, mobile: 'title' }, { key: 'a', header: 'App', cell: (s) => s.app }, { key: 'd', header: 'Device', cell: (s) => <TwoLine top={<span className="font-normal">{s.device}</span>} bottom={s.place} /> }, { key: 'in', header: 'Signed in', cell: (s) => dateTime(s.signedInAt), sort: (s) => s.signedInAt }, { key: 'l', header: 'Last seen', cell: (s) => ago(s.lastSeenAt), sort: (s) => s.lastSeenAt }, { key: 's', header: 'Status', cell: (s) => <StatusBadge status={s.status} />, mobile: 'status' }]} actions={can('Security', 'edit') ? (s) => (s.status === 'Active' && !s.current ? [{ label: 'Revoke', danger: true, onClick: async () => { const { ok } = await confirm({ title: `Sign out ${employee(s.employeeId)?.name}?`, body: `${s.device} loses access immediately.`, confirmLabel: 'Revoke session', danger: true }); if (ok) attempt(() => revokeSession(s), 'Session revoked.') } }] : []) : undefined} />
-        : <DataTable key="l" rows={logins} searchText={(l) => employee(l.employeeId)?.name ?? ''} searchPlaceholder="Employee" dateOf={(l) => l.at} filters={[{ key: 'r', label: 'Result', options: ['Success', 'Wrong password', 'MFA failed'], match: (l, v) => l.result === v }]} exportAs={{ name: 'Sign-in attempts', module: 'Security' }} columns={[{ key: 'e', header: 'Employee', cell: (l) => employee(l.employeeId)?.name, mobile: 'title' }, { key: 'd', header: 'Device', cell: (l) => l.device }, { key: 'at', header: 'When', cell: (l) => dateTime(l.at), sort: (l) => l.at }, { key: 'r', header: 'Result', cell: (l) => <StatusBadge status={l.result} />, mobile: 'status' }]} />}
+      {tab === 'sessions' ? <DataTable key="s" rows={sessions} searchText={(s) => `${employee(s.employeeId)?.name} ${s.device}`} searchPlaceholder="Employee or device" filters={[{ key: 's', label: 'Status', options: ['Active', 'Revoked'], match: (s, v) => s.status === v }]} columns={[{ key: 'e', header: 'Employee', cell: (s) => <TwoLine top={<>{employee(s.employeeId)?.name}{s.current && <span className="font-normal text-ink-mute"> (you)</span>}</>} bottom={employee(s.employeeId)?.roles.join(', ')} />, mobile: 'title' }, { key: 'd', header: 'Device', cell: (s) => deviceName(s.device) }, { key: 'in', header: 'Signed in', cell: (s) => dateTime(s.signedInAt), sort: (s) => s.signedInAt }, { key: 'l', header: 'Last seen', cell: (s) => ago(s.lastSeenAt), sort: (s) => s.lastSeenAt }, { key: 's', header: 'Status', cell: (s) => <StatusBadge status={s.status} />, mobile: 'status' }]} actions={can('Security', 'edit') ? (s) => (s.status === 'Active' && !s.current ? [{ label: 'Revoke', danger: true, onClick: async () => { const { ok } = await confirm({ title: `Sign out ${employee(s.employeeId)?.name}?`, body: `${deviceName(s.device)} loses access immediately.`, confirmLabel: 'Revoke session', danger: true }); if (ok) attempt(() => revokeSession(s), 'Session revoked.') } }] : []) : undefined} />
+        : <DataTable key="l" rows={logins} searchText={(l) => employee(l.employeeId)?.name ?? ''} searchPlaceholder="Employee" dateOf={(l) => l.at} filters={[{ key: 'r', label: 'Result', options: ['Success', 'Wrong password', 'MFA failed'], match: (l, v) => l.result === v }]} exportAs={{ name: 'Sign-in attempts', module: 'Security' }} columns={[{ key: 'e', header: 'Employee', cell: (l) => employee(l.employeeId)?.name, mobile: 'title' }, { key: 'd', header: 'Device', cell: (l) => deviceName(l.device) }, { key: 'at', header: 'When', cell: (l) => dateTime(l.at), sort: (l) => l.at }, { key: 'r', header: 'Result', cell: (l) => <StatusBadge status={l.result} />, mobile: 'status' }]} />}
     </Page>
   )
 }
 export function MfaSettings() {
-  const rows = useCollection('employees').filter((e) => e.status === 'Active'), can = useCan(), { attempt } = useFeedback(), on = rows.filter((e) => e.mfaEnabled).length, admin = (r: string[]) => r.includes('Owner / Director')
+  const rows = useCollection('employees').filter((e) => e.status === 'Active'), on = rows.filter((e) => e.mfaEnabled).length, admin = (r: string[]) => r.includes('Owner / Director')
   return (
     <Page>
-      <Card title="Coverage"><div className="max-w-md"><p className="tnum mb-2 text-lg font-semibold">{on} of {rows.length} employees</p><Progress label="MFA coverage" value={on} max={rows.length} tone={on === rows.length ? 'good' : 'brand'} /></div><p className="mt-3 text-[13px] text-ink-mute">MFA cannot be turned off for anyone using the Owner/Admin Panel.</p></Card>
-      <DataTable rows={rows} tabs={[{ value: 'all', label: 'Everyone', match: () => true }, { value: 'off', label: 'Without MFA', match: (e) => !e.mfaEnabled }]} searchText={(e) => e.name} searchPlaceholder="Employee" columns={[{ key: 'n', header: 'Employee', cell: (e) => <span className="flex items-center gap-2.5"><Avatar name={e.name} /><TwoLine top={e.name} bottom={e.roles.join(', ')} /></span>, sort: (e) => e.name, mobile: 'title' }, { key: 'p', header: 'Policy', cell: (e) => (admin(e.roles) ? 'Mandatory' : 'Set by the Owner') }, { key: 's', header: 'Status', cell: (e) => <StatusBadge status={e.mfaEnabled ? 'Enabled' : 'Not configured'} />, mobile: 'status' }, { key: 't', header: 'Require MFA', cell: (e) => <Switch label={`Require MFA for ${e.name}`} checked={e.mfaEnabled} disabled={admin(e.roles) || !can('Security', 'edit')} onChange={(v) => attempt(() => setMfa(e.id, v), `MFA ${v ? 'required' : 'no longer required'} for ${e.name}.`)} /> }]} />
+      <Card title="Coverage"><div className="max-w-md"><p className="tnum mb-2 text-lg font-semibold">{on} of {rows.length} employees</p><Progress label="MFA coverage" value={on} max={rows.length} tone={on === rows.length ? 'good' : 'brand'} /></div><p className="mt-3 text-[13px] text-ink-mute">MFA cannot be turned off for an Owner. Other roles sign in with their password. Reset a lost phone on the employee’s page.</p></Card>
+      <DataTable rows={rows} tabs={[{ value: 'all', label: 'Everyone', match: () => true }, { value: 'off', label: 'Without MFA', match: (e) => !e.mfaEnabled }]} searchText={(e) => e.name} searchPlaceholder="Employee" columns={[{ key: 'n', header: 'Employee', cell: (e) => <span className="flex items-center gap-2.5"><Avatar name={e.name} /><TwoLine top={e.name} bottom={e.roles.join(', ')} /></span>, sort: (e) => e.name, mobile: 'title' }, { key: 'p', header: 'Policy', cell: (e) => (admin(e.roles) ? 'Mandatory' : 'Password only') }, { key: 's', header: 'Status', cell: (e) => <StatusBadge status={e.mfaEnabled ? 'Enabled' : 'Not configured'} />, mobile: 'status' }]} />
     </Page>
   )
 }
@@ -51,7 +49,7 @@ export function AuditLogs() {
   return (
     <Page>
       <DataTable rows={rows} onRowClick={setOpen} searchText={(l) => `${l.actor} ${l.action} ${l.entity} ${l.reason}`} searchPlaceholder="Person, action or record" dateOf={(l) => l.at} filters={[{ key: 'a', label: 'Area', options: ['Financial', 'Pricing', 'Employee', 'Permission', 'Customer', 'Location', 'Configuration', 'Stock', 'Order', 'Export', 'Security'], match: (l, v) => l.area === v }, { key: 'p', label: 'Person', options: [...new Set(rows.map((l) => l.actor))], match: (l, v) => l.actor === v }]} exportAs={{ name: 'Audit log', module: 'Security' }} columns={[{ key: 'at', header: 'When', cell: (l) => <span className="whitespace-nowrap">{dateTime(l.at)}</span>, sort: (l) => l.at }, { key: 'x', header: 'Action', cell: (l) => <span className="font-medium">{l.action}</span>, mobile: 'title' }, { key: 'p', header: 'Person', cell: (l) => l.actor }, { key: 'a', header: 'Area', cell: (l) => l.area }, { key: 'e', header: 'Record', cell: (l) => l.entity }, { key: 'c', header: 'Change', cell: (l) => (l.before || l.after ? `${l.before || 'None'} → ${l.after || 'None'}` : '—') }]} />
-      <p className="text-[13px] text-ink-mute">Entries cannot be edited or deleted. Actions you take in this demo are added to the list.</p>
+      <p className="text-[13px] text-ink-mute">Entries cannot be edited or deleted. The latest entries are shown.</p>
       {open && <Drawer size="sm" title={open.action} subtitle={dateTime(open.at)} onClose={() => setOpen(null)}><DescriptionList columns={1} items={[['Person', open.actor], ['Record', open.entity], ['Area', open.area], ['City', city(open.cityId)?.name ?? 'Company-wide'], ['Before', open.before], ['After', open.after], ['Reason', open.reason]]} /></Drawer>}
     </Page>
   )
@@ -75,28 +73,33 @@ export function Accounts() {
     </Page>
   )
 }
+interface Backup { id: string; startedAt: string; finishedAt: string | null; file: string; bytes: number | null; status: 'Running' | 'Done' | 'Failed'; restoredAt: string | null; error: string }
+const megabytes = (n: number) => `${(n / 1_048_576).toFixed(1)} MB`
 export function Backups() {
-  const rows = useCollection('backups'), last = (k: string) => rows.find((b) => b.kind === k && b.status === 'Success'), full = last('Full backup'), log = last('Transaction log'), test = last('Restore test')
+  const { data, error } = useServer<{ on: boolean; everyMinutes: number; lastTested: string | null; runs: Backup[] }>('/backups'), last = data?.runs.find((r) => r.status === 'Done'), late = !!data?.on && (!last || minutesSince(last.startedAt) > data.everyMinutes * 2 + 5), untested = !data?.lastTested || minutesSince(data.lastTested) > 2880
   return (
     <Page>
-      <Notice>Sample status records. Real backups run on the hosting platform, and a backup counts only after a restore test succeeds.</Notice>
-      <Stats items={[{ label: 'Last full backup', value: ago(full?.startedAt ?? null) }, { label: 'Last transaction log', value: ago(log?.startedAt ?? null) }, { label: 'Last restore test', value: ago(test?.startedAt ?? null), hint: `Took ${duration(test?.durationMin ?? 0)}` }, { label: 'Failed runs', value: rows.filter((b) => b.status === 'Failed').length, tone: 'amber' }]} />
-      <Card title="Approved recovery targets" description="Design and test targets, not a guarantee"><DescriptionList columns={3} items={[['Data loss (RPO)', `At most 15 minutes. Newest log is ${duration(minutesSince(log!.startedAt))} old`], ['Time to recover (RTO)', `At most 4 hours. Last test took ${duration(test!.durationMin)}`], ['Retention', '30 days, planning baseline']]} /></Card>
-      <DataTable rows={rows} filters={[{ key: 'k', label: 'Type', options: ['Full backup', 'Transaction log', 'Restore test'], match: (b, v) => b.kind === v }, { key: 's', label: 'Result', options: ['Success', 'Failed'], match: (b, v) => b.status === v }]} columns={[{ key: 'k', header: 'Run', cell: (b) => <span className="font-medium">{b.kind}</span>, mobile: 'title' }, { key: 'at', header: 'Started', cell: (b) => dateTime(b.startedAt), sort: (b) => b.startedAt }, { key: 'd', header: 'Duration', align: 'right', cell: (b) => duration(b.durationMin), sort: (b) => b.durationMin }, { key: 'z', header: 'Size', align: 'right', cell: (b) => `${b.sizeMb} MB`, sort: (b) => b.sizeMb }, { key: 's', header: 'Result', cell: (b) => <StatusBadge status={b.status} />, mobile: 'status' }]} />
+      {error && <Notice tone="danger">{error}</Notice>}
+      {data && (!data.on ? <Notice tone="warning">Automatic backups are off on this server. Turn them on with BACKUP_DIR before the business starts using it for real work.</Notice>
+        : late ? <Notice tone="danger">There is no recent backup. Check the newest entry below and the space on the server.</Notice>
+        : <Notice tone={untested ? 'warning' : 'success'}>A backup is made every {data.everyMinutes} minutes. {untested ? 'It has not been tested in the last two days.' : 'The restore test passed.'}</Notice>)}
+      {data && <Stats items={[{ label: 'Last backup', value: last ? ago(last.startedAt) : 'None' }, { label: 'Size', value: last?.bytes ? megabytes(last.bytes) : '—' }, { label: 'Last restore test', value: data.lastTested ? ago(data.lastTested) : 'None' }]} />}
+      <Card title="Approved recovery targets"><DescriptionList columns={3} items={[['Data loss (RPO)', 'At most 15 minutes'], ['Time to recover (RTO)', 'At most 4 hours'], ['Retention', '30 days']]} /></Card>
+      {data && data.runs.length > 0 && <DataTable rows={data.runs} columns={[{ key: 'at', header: 'Started', cell: (r) => dateTime(r.startedAt), sort: (r) => r.startedAt, mobile: 'title' }, { key: 'f', header: 'File', cell: (r) => r.file || '—' }, { key: 'b', header: 'Size', align: 'right', cell: (r) => (r.bytes ? megabytes(r.bytes) : '—') }, { key: 't', header: 'Restore test', cell: (r) => (r.restoredAt ? `Passed ${dateTime(r.restoredAt)}` : r.error || '—') }, { key: 's', header: 'Status', cell: (r) => <StatusBadge status={r.status} tone={r.status === 'Done' ? 'green' : r.status === 'Failed' ? 'red' : 'amber'} />, mobile: 'status' }]} />}
+      <p className="text-[13px] text-ink-mute">Every backup is kept for a day, then one per day for 30 days. Garment photos and the server’s secret key are not in these files and must be copied separately.</p>
     </Page>
   )
 }
-function SettingRow({ s }: { s: SystemSetting }) {
-  const can = useCan(), { attempt } = useFeedback(), [v, setV] = useState(s.value), off = s.locked || !can('Security', 'edit')
-  return (
-    <li className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3.5 first:pt-0 last:pb-0">
-      <div className="min-w-0 flex-1 basis-64"><p className="font-medium">{s.label}{s.locked && <span className="ml-2 text-xs font-normal text-ink-mute">Fixed</span>}</p><p className="text-[13px] text-ink-mute">{s.help}</p></div>
-      {s.kind === 'toggle' ? <Switch label={s.label} checked={s.value === 'on'} disabled={off} onChange={(x) => attempt(() => saveSetting(s.id, x ? 'on' : 'off'), 'Setting saved.')} /> : s.kind === 'select' ? <Select aria-label={s.label} className="sm:!w-44" disabled={off} value={s.value} options={s.options ?? []} onChange={(e) => attempt(() => saveSetting(s.id, e.target.value), 'Setting saved.')} />
-        : <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (!attempt(() => saveSetting(s.id, v), 'Setting saved.')) setV(s.value) }}><Input aria-label={s.label} type="number" className="!w-24" disabled={off} value={v} onChange={(e) => setV(e.target.value)} /><span className="text-ink-mute">{s.unit}</span>{v !== s.value && <Button type="submit" size="sm" variant="primary">Save</Button>}</form>}
-    </li>
-  )
-}
+/** These are fixed in the server, so they are shown and not edited here. */
 export function SystemConfig() {
-  const settings = useCollection('systemSettings')
-  return <Page><div className="grid items-start gap-5 xl:grid-cols-2">{[...groupBy(settings, (s) => s.group)].map(([g, list]) => <Card key={g} title={g}><ul className="divide-y">{list.map((s) => <SettingRow key={s.id} s={s} />)}</ul></Card>)}</div></Page>
+  return (
+    <Page>
+      <Notice>These rules are built into the server and are the same for everyone.</Notice>
+      <div className="grid items-start gap-5 xl:grid-cols-2">
+        <Card title="Regional"><DescriptionList columns={1} items={[['Time zone', 'India (Asia/Kolkata)'], ['Currency', 'Indian rupee (₹)'], ['Country code', '+91']]} /></Card>
+        <Card title="Sign-in"><DescriptionList columns={1} items={[['Wrong passwords', 'Five, then a wait of 15 minutes'], ['Owner', 'Authenticator app is mandatory'], ['Signed in for', 'Owner 12 hours, everyone else 7 days'], ['New or reset password', 'Must be changed at the first sign-in']]} /></Card>
+        <Card title="Panel data"><DescriptionList columns={1} items={[['Refresh', 'Every minute, and after every save'], ['Finished records', 'The last 180 days. For older ones, use Reports, Downloads.']]} /></Card>
+      </div>
+    </Page>
+  )
 }

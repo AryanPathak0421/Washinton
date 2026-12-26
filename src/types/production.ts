@@ -15,6 +15,8 @@ export interface CustomStage {
 
 export interface Garment {
   id: string
+  /** Position in the order: 1, 2, 3 */
+  number: number
   /** Issued at the Hub after inspection AND customer approval; null until then. */
   code: string | null
   orderId: string
@@ -24,10 +26,13 @@ export interface Garment {
   colour: string
   service: string
   weightKg: number
+  /** The section's name while the garment is in a custom section. */
   stage: GarmentStage
+  standardStage: GarmentStage
   condition: string
   careRestriction: string
-  photoCount: number
+  holdReason: string
+  photos: string[]
   inspected: boolean
   batchId: string | null
   qcStatus: 'Pending' | 'Passed' | 'Failed'
@@ -53,10 +58,12 @@ export interface Bag {
   status: 'Collected' | 'At Spoke' | 'In transit' | 'Received at Hub' | 'Emptied'
 }
 
-export interface Acknowledgement { employeeId: string; at: string; count: number }
+export interface Acknowledgement { employeeId: string; name: string; at: string; count: number }
 
 export interface Transfer {
   id: string
+  /** Set for a rider's pickup, which is received at the Hub like a transfer. */
+  pickupId: string | null
   code: string
   kind: 'Rider pickup → Hub' | 'Spoke → Hub' | 'Hub → Spoke'
   fromId: string
@@ -85,7 +92,7 @@ export interface Machine {
   cityId: string
   capacityKg: number
   status: 'Available' | 'Running' | 'Maintenance'
-  lastServiceOn: string
+  lastServiceOn: string | null
 }
 
 export interface WashBatch {
@@ -96,6 +103,7 @@ export interface WashBatch {
   machineId: string | null
   garmentIds: string[]
   programme: string
+  weightKg: number
   status: 'Building' | 'Running' | 'Completed'
   createdAt: string
   startedAt: string | null

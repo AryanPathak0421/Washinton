@@ -5,7 +5,7 @@ import { inRange, type DateRange } from './range'
 /** Orders that count as revenue: quotation approved and not returned or cancelled. */
 const NOT_REVENUE = ['Received at Spoke', 'In Transit to Hub', 'Inspection', 'Awaiting Approval', 'Returned Unprocessed', 'Cancelled']
 export const isRevenue = (o: Order) => !NOT_REVENUE.includes(o.stage)
-export const revenueOf = (list: Order[]) => list.reduce((s, o) => s + (isRevenue(o) ? o.amount : 0), 0)
+export const revenueOf = (list: Order[]) => list.reduce((s, o) => s + (o.revenue), 0)
 export const isOpen = (o: Order) => !o.closedAt
 export const sum = <T,>(list: T[], f: (x: T) => number) => list.reduce((s, x) => s + f(x), 0)
 

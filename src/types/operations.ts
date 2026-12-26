@@ -7,10 +7,12 @@ export interface Delivery {
   customerId: string
   cityId: string
   hubId: string
+  receivingLocationId: string
   riderId: string | null
   scheduledAt: string
   status: 'To schedule' | 'Scheduled' | 'Out for delivery' | 'Delivered' | 'Failed attempt'
   attempts: DeliveryAttempt[]
+  otpSent: boolean
   otpVerified: boolean
   receivedBy: string
   deliveredAt: string | null
@@ -18,19 +20,30 @@ export interface Delivery {
 
 export interface Invoice {
   id: string
+  /** 'Draft' until it is issued. */
   code: string
+  /** The one order of a retail invoice. */
   orderId: string | null
+  orders: { id: string; code: string; amount: number }[]
   customerId: string
   cityId: string
   locationId: string
   kind: 'Retail' | 'B2B periodic'
   status: 'Draft' | 'Issued' | 'Part paid' | 'Paid' | 'Cancelled'
-  issuedAt: string
-  dueAt: string
+  createdAt: string
+  issuedAt: string | null
+  dueAt: string | null
   taxable: number
   /** Snapshot taken at issue. null = no approved GST rate was configured. */
   tax: { cgstRate: number; sgstRate: number; cgst: number; sgst: number } | null
+  total: number
   paid: number
+  refunded: number
+  credited: number
+  /** Still to be paid. */
+  due: number
+  /** Paid too much, after a credit note. */
+  owed: number
 }
 
 export type PayMethod = 'Cash' | 'UPI' | 'Card' | 'Online' | 'Prepaid'
@@ -47,7 +60,7 @@ export interface Payment {
   receivedBy: string
 }
 
-export interface PrepaidTxn { id: string; customerId: string; type: 'Top-up' | 'Redeemed' | 'Adjustment'; amount: number; balanceAfter: number; at: string; ref: string }
+export interface PrepaidTxn { id: string; customerId: string; type: 'Top-up' | 'Redeemed' | 'Refund'; amount: number; balanceAfter: number; method: string; at: string; ref: string; by: string }
 
 export interface Expense {
   id: string
@@ -57,7 +70,9 @@ export interface Expense {
   category: string
   description: string
   amount: number
+  paidFrom: 'Cash' | 'Bank'
   billAttached: boolean
+  raisedById: string
   raisedBy: string
   raisedAt: string
   status: 'Pending' | 'Awaiting Owner' | 'Approved' | 'Rejected'
@@ -76,11 +91,13 @@ export interface Refund {
   reason: string
   raisedBy: string
   raisedAt: string
-  status: 'Awaiting Owner' | 'Approved' | 'Rejected'
+  status: 'Awaiting Owner' | 'Approved' | 'Rejected' | 'Paid'
   decisionNote: string
+  method: PayMethod | null
+  ref: string
 }
 
-export interface CreditNote { id: string; code: string; invoiceId: string; customerId: string; cityId: string; amount: number; reason: string; issuedAt: string; status: 'Draft' | 'Issued' }
+export interface CreditNote { id: string; code: string; invoiceId: string; customerId: string; cityId: string; amount: number; reason: string; issuedAt: string; status: 'Draft' | 'Issued' | 'Cancelled' }
 
 export interface CashClosing {
   id: string
@@ -91,6 +108,7 @@ export interface CashClosing {
   receipts: number
   riderCash: number
   expenses: number
+  refunds: number
   transfers: number
   actual: number | null
   status: 'Open' | 'Closed' | 'Discrepancy'
@@ -116,7 +134,7 @@ export interface PurchaseOrder {
   reason: string
 }
 
-export interface GoodsReceipt { id: string; code: string; poId: string; supplierId: string; locationId: string; cityId: string; receivedAt: string; receivedBy: string; units: number; supplierInvoice: string; note: string }
+export interface GoodsReceipt { id: string; code: string; poId: string; supplierId: string; locationId: string; cityId: string; receivedAt: string; receivedBy: string; units: number; amount: number; supplierInvoice: string; note: string }
 
 export interface StockTransfer {
   id: string

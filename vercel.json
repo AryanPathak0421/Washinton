@@ -3,5 +3,6 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "headers": [{ "source": "/user/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }, { "source": "/rider/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }, { "source": "/staff/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }],
+  "rewrites": [{ "source": "/user", "destination": "/user/index.html" }, { "source": "/user/(.*)", "destination": "/user/index.html" }, { "source": "/rider", "destination": "/rider/index.html" }, { "source": "/rider/(.*)", "destination": "/rider/index.html" }, { "source": "/staff", "destination": "/staff/index.html" }, { "source": "/staff/(.*)", "destination": "/staff/index.html" }, { "source": "/(.*)", "destination": "/index.html" }]
 }

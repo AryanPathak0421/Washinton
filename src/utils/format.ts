@@ -41,3 +41,9 @@ export const toLocalInput = (iso: string) => {
   return d.toISOString().slice(0, 16)
 }
 export const fromLocalInput = (v: string) => new Date(`${v}:00+05:30`).toISOString()
+/** "Chrome on Windows" from the browser's own long description. */
+export function deviceName(agent: string) {
+  const find = (list: [RegExp, string][]) => list.find(([r]) => r.test(agent))?.[1]
+  const app = find([[/Edg/, 'Edge'], [/OPR/, 'Opera'], [/Firefox/, 'Firefox'], [/Chrome/, 'Chrome'], [/Safari/, 'Safari']]), system = find([[/Android/, 'Android'], [/iPhone|iPad/, 'iPhone or iPad'], [/Windows/, 'Windows'], [/Mac OS/, 'Mac'], [/Linux/, 'Linux']])
+  return app && system ? `${app} on ${system}` : app ?? system ?? (agent.slice(0, 40) || 'Unknown device')
+}

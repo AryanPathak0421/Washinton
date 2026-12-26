@@ -1,0 +1,243 @@
+/** Customers, pickups, orders and quotations through the real API. */
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { readdir } from 'node:fs/promises'
+import { after, before, test } from 'node:test'
+import { PNG, YES, approve, base, call, customer, db, inspect, later, ok, place, quote, refused, seen, someone, start, stop, uploads, walkIn, who } from './support.js'
+
+let owner: string, manager: string, tvm: string, care: string, hub: string, spoke: string, production: string, rider: string, rider2: string
+const pickup = (c: any, o: object = {}) => ({ customerId: c.id, addressId: c.addresses[0].id, services: ['Wash & Iron'], scheduledAt: later(), ...o })
+before(async () => { await start(); ({ owner, manager, tvm, care, hub, spoke, production, rider, rider2 } = who) })
+after(stop)
+
+test('every new route needs sign-in and the right role', async () => {
+  for (const p of ['/customers', '/enquiries', '/pickups', '/orders', '/quotations', '/coverage', '/schedule-check']) assert.equal((await call('GET', p)).status, 401, p)
+  for (const p of ['/customers', '/orders', '/quotations', '/enquiries']) await refused(403, 'GET', p, rider)
+  await refused(403, 'GET', '/customers', production)
+})
+test('one mobile number is one customer, however it is written', async () => {
+  const c = await ok('POST', '/customers', spoke, customer({ mobile: '+91 98470 12345' }))
+  assert.match(c.code, /^CUS-\d{4}$/)
+  await refused(409, 'POST', '/customers', tvm, customer({ mobile: '9847012345' }), /mobile number/)
+  assert.equal((await ok('GET', '/customers?q=98470-12345', care)).total, 1)
+  assert.equal((await ok('GET', '/customers?q=100%25', care)).total, 0)
+  await refused(400, 'POST', '/customers', care, customer({ type: 'B2B' }))
+})
+test('only the Owner blacklists, and a blacklisted customer cannot book a pickup', async () => {
+  const c = await someone(), set = (status: string, reason = 'Repeated abuse') => [`/customers/${c.id}/status`, { status, reason }] as const
+  await refused(400, 'POST', set('Under review')[0], manager, { status: 'Under review', reason: ' ' })
+  await refused(403, 'POST', set('Blacklisted')[0], manager, set('Blacklisted')[1])
+  await ok('POST', set('Blacklisted')[0], owner, set('Blacklisted')[1])
+  await refused(422, 'POST', '/pickups', care, pickup(c), /blacklisted/)
+  await refused(403, 'POST', set('Active')[0], manager, set('Active')[1])
+  assert.equal((await ok('POST', set('Active')[0], owner, set('Active')[1])).flagReason, '')
+  await ok('POST', '/pickups', care, pickup(c))
+})
+test('credit terms are for managers and B2B customers only', async () => {
+  const b = await ok('POST', '/customers', care, customer({ type: 'B2B', b2b: { contactPerson: 'Asha' } })), t = { creditLimit: 50000, paymentTermsDays: 30, billingCycle: 'Monthly' }
+  await refused(403, 'PUT', `/customers/${b.id}/credit-terms`, hub, t)
+  assert.equal((await ok('PUT', `/customers/${b.id}/credit-terms`, manager, t)).b2b.creditLimit, 50000)
+  assert.equal((await ok('PUT', `/customers/${b.id}`, hub, customer({ type: 'B2B', b2b: { contactPerson: 'Ravi' } }))).b2b.creditLimit, 50000, 'a profile edit keeps the terms')
+  await refused(403, 'PUT', `/customers/${b.id}`, hub, customer())
+  await refused(422, 'PUT', `/customers/${(await someone()).id}/credit-terms`, manager, t)
+})
+test('a customer always has one default address, and one in use stays', async () => {
+  let c = await someone()
+  assert.equal(c.addresses[0].isDefault, true)
+  c = await ok('POST', `/customers/${c.id}/addresses`, care, place({ label: 'Office', isDefault: true }))
+  assert.deepEqual(c.addresses.map((a: any) => [a.label, a.isDefault]), [['Office', true], ['Home', false]])
+  await refused(422, 'DELETE', `/customers/${c.id}/addresses/${c.addresses[0].id}`, care, undefined, /default/)
+  const p = await ok('POST', '/pickups', care, pickup(c, { addressId: c.addresses[1].id })), home = `/customers/${c.id}/addresses/${c.addresses[1].id}`
+  await refused(422, 'DELETE', home, care, undefined, /open pickup/)
+  await refused(422, 'PUT', home, care, place({ pin: '695003', cityId: 'tvm' }), /open pickup/)
+  await ok('POST', `/pickups/${p.id}/cancel`, care, { reason: 'Changed plans' })
+  assert.equal((await ok('DELETE', home, care)).addresses.length, 1)
+  await refused(422, 'POST', '/pickups', care, pickup(c, { addressId: c.addresses[1].id }), /saved addresses/)
+  await refused(404, 'DELETE', home, care)
+})
+test('enquiries stay in their city and convert once', async () => {
+  const input = { name: 'Enquirer', mobile: '+91 98111 22233', cityId: 'koc', locality: 'Kakkanad', pin: '682030', services: ['Dry Clean'], source: 'Website' }
+  const e = await ok('POST', '/enquiries', spoke, input)
+  await refused(403, 'POST', '/enquiries', tvm, input)
+  await refused(404, 'GET', `/enquiries/${e.id}`, tvm)
+  assert.equal((await ok('POST', `/enquiries/${e.id}/follow-ups`, care, { note: 'Call later', nextAt: later() })).status, 'Follow-up')
+  const both = await Promise.all([1, 2].map(() => call('POST', `/enquiries/${e.id}/convert`, care)))
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 422])
+  const done = await ok('GET', `/enquiries/${e.id}`, care)
+  assert.equal((await ok('GET', `/customers/${done.customerId}`, care)).addresses[0].line, 'To be confirmed')
+  const again = await ok('POST', '/enquiries', care, { ...input, mobile: '98111 22233' })
+  assert.equal((await ok('POST', `/enquiries/${again.id}/convert`, care)).customerId, done.customerId)
+})
+test('pickups need a covered address in an active city', async () => {
+  const outside = await someone({ pin: '682999' }), planned = await someone({ pin: '680001', cityId: 'tcr' })
+  await refused(422, 'POST', '/pickups', care, pickup(outside), /coverage/)
+  await refused(422, 'POST', '/pickups', care, pickup(planned), /not open/)
+  assert.equal((await ok('GET', '/coverage?cityId=koc&pin=682030', care)).ok, true)
+  const near = await ok('POST', '/pickups', care, pickup(await someone())), far = await ok('POST', '/pickups', care, pickup(await someone({ pin: '682016' })))
+  assert.match(near.code, /^PU-KOC-\d+$/)
+  assert.deepEqual([near.spokeId, far.spokeId, near.hubId], ['koc-s1', null, 'koc-hub'])
+  await refused(422, 'POST', '/pickups', care, pickup(outside, { addressId: near.addressId }), /saved addresses/)
+  await refused(422, 'POST', '/pickups', care, pickup(await someone(), { scheduledAt: later(-2) }), /future/)
+})
+test('the same request sent twice creates one record', async () => {
+  const c = await someone(), body = pickup(c, { requestId: randomUUID() })
+  const [a, b] = await Promise.all([ok('POST', '/pickups', care, body), ok('POST', '/pickups', care, body)])
+  assert.equal(a.id, b.id)
+  const w = walkIn(c, { requestId: randomUUID() }), first = await ok('POST', '/orders/walk-in', hub, w)
+  assert.equal((await ok('POST', '/orders/walk-in', hub, w)).id, first.id)
+})
+test('a rider sees and works only their own pickup, and the Hub turns it into an order', async () => {
+  const c = await someone(), p = await ok('POST', '/pickups', care, pickup(c)), at = `/pickups/${p.id}`
+  await refused(404, 'GET', at, rider)
+  await refused(422, 'POST', `${at}/assign`, manager, { riderId: 'e13', scheduledAt: later() }, /city/)
+  await refused(422, 'POST', `${at}/assign`, manager, { riderId: 'e20', scheduledAt: later() }, /active rider/)
+  await refused(404, 'POST', `${at}/assign`, tvm, { riderId: 'e11', scheduledAt: later() })
+  await ok('POST', `${at}/assign`, manager, { riderId: 'e11', scheduledAt: later() })
+  const mine = await ok('GET', '/pickups', rider)
+  assert.ok(mine.rows.length && mine.rows.every((r: any) => r.riderId === 'e11'))
+  assert.deepEqual(Object.keys((await ok('GET', at, rider)).customer).sort(), ['id', 'mobile', 'name'])
+  await refused(404, 'GET', at, rider2); await refused(404, 'POST', `${at}/start`, rider2)
+  await refused(403, 'POST', `${at}/assign`, rider, { riderId: 'e12', scheduledAt: later() }); await refused(403, 'POST', `${at}/cancel`, rider, { reason: 'No' })
+  await refused(422, 'POST', `${at}/collect`, rider, { weightKg: 4, bags: 2 }, /Start the trip/)
+  await ok('POST', `${at}/start`, rider)
+  await refused(400, 'POST', `${at}/collect`, rider, { bags: 2 })
+  assert.match((await ok('POST', `${at}/collect`, rider, { weightKg: 4, bags: 2, estimate: 300 })).bag.code, /^BAG-\d+$/)
+  await refused(422, 'POST', `${at}/cancel`, care, { reason: 'Late' })
+  const count = { bags: 2, garmentCount: 3 }
+  await refused(422, 'POST', `${at}/receive`, rider, count, /two different people/)
+  await refused(403, 'POST', `${at}/receive`, spoke, count)
+  const short = await ok('POST', `${at}/receive`, hub, { ...count, bags: 1, note: 'One missing' })
+  assert.deepEqual([short.received, short.pickup.status, short.pickup.orderId], [false, 'Picked up', null])
+  const both = await Promise.all([1, 2].map(() => call('POST', `${at}/receive`, hub, count)))
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 422])
+  const id = (await ok('GET', at, hub)).orderId, o = await ok('GET', `/orders/${id}`, hub)
+  assert.match(o.code, /^WL-KOC-\d+$/)
+  assert.deepEqual([o.stage, o.fulfilment, o.pickupId, o.garmentCount, o.weightKg, o.destinationId], ['Inspection', 'Home Delivery', p.id, 3, 4, p.addressId])
+  assert.equal((await ok('GET', `/orders/${id}/garments`, production)).length, 3)
+})
+test('a failed attempt can be scheduled again', async () => {
+  const at = `/pickups/${(await ok('POST', '/pickups', care, pickup(await someone()))).id}`
+  await ok('POST', `${at}/assign`, care, { riderId: 'e11', scheduledAt: later() }); await ok('POST', `${at}/start`, rider)
+  await refused(400, 'POST', `${at}/fail`, rider, {})
+  assert.equal((await ok('POST', `${at}/fail`, rider, { reason: 'Nobody home' })).failReason, 'Nobody home')
+  const p = await ok('POST', `${at}/assign`, care, { riderId: 'e12', scheduledAt: later(5) })
+  assert.deepEqual([p.status, p.failReason, p.timeline.length], ['Assigned', '', 5])
+})
+test('walk-ins start at the right stage, and staff book only at their own place', async () => {
+  const c = await someone({ pin: '682999' })
+  const [a, b] = await Promise.all([ok('POST', '/orders/walk-in', hub, walkIn(c)), ok('POST', '/orders/walk-in', spoke, walkIn(c, { locationId: 'koc-s1' }))])
+  assert.deepEqual([a.stage, a.fulfilment, b.stage, b.fulfilment, b.hubId], ['Inspection', 'Hub Collection', 'Received at Spoke', 'Spoke Collection', 'koc-hub'])
+  assert.notEqual(a.code, b.code)
+  await refused(403, 'POST', '/orders/walk-in', spoke, walkIn(c)); await refused(403, 'POST', '/orders/walk-in', tvm, walkIn(c))
+  await refused(422, 'POST', '/orders/walk-in', manager, walkIn(c, { locationId: 'koc-s3' }), /active/)
+  await refused(422, 'POST', '/orders/walk-in', hub, walkIn(c, { deliveryAddressId: c.addresses[0].id }), /coverage/)
+  await refused(422, 'POST', '/orders/walk-in', hub, walkIn(await someone(), { deliveryAddressId: c.addresses[0].id }), /saved addresses/)
+  const away = await someone({ pin: '695003', cityId: 'tvm' })
+  await refused(422, 'POST', '/orders/walk-in', hub, walkIn(away, { deliveryAddressId: away.addresses[0].id }), /different city/)
+  await refused(404, 'GET', `/orders/${a.id}`, tvm); await refused(404, 'GET', `/orders/${a.id}`, spoke)
+})
+test('fulfilment changes need the customer’s confirmation, and a manager after dispatch', async () => {
+  const c = await someone(), o = await ok('POST', '/orders/walk-in', hub, walkIn(c)), at = `/orders/${o.id}/fulfilment`, home = { fulfilment: 'Home Delivery', destinationId: c.addresses[0].id, customerConfirmed: true }
+  await refused(400, 'POST', at, hub, { ...home, customerConfirmed: false })
+  assert.equal((await ok('POST', at, hub, home)).destinationId, c.addresses[0].id)
+  await refused(422, 'POST', at, hub, { ...home, fulfilment: 'Spoke Collection', destinationId: 'tvm-s1' }, /Spoke in this city/)
+  await db.many(`UPDATE orders SET stage = 'Out for Delivery' WHERE id = $1`, [o.id])
+  const collect = { fulfilment: 'Hub Collection', customerConfirmed: true }
+  await refused(403, 'POST', at, hub, collect); assert.equal((await ok('POST', at, manager, collect)).destinationId, 'koc-hub')
+})
+test('an order cancels before production and only records the request afterwards', async () => {
+  const c = await someone(), a = await ok('POST', '/orders/walk-in', hub, walkIn(c)), b = await ok('POST', '/orders/walk-in', hub, walkIn(c)), why = { reason: 'Not needed' }
+  assert.equal((await ok('POST', `/orders/${a.id}/cancel`, hub, why)).order.stage, 'Cancelled')
+  await refused(422, 'POST', `/orders/${a.id}/cancel`, hub, why, /closed/)
+  await db.many(`UPDATE orders SET stage = 'In Production' WHERE id = $1`, [b.id])
+  const r = await ok('POST', `/orders/${b.id}/cancel`, hub, why)
+  assert.deepEqual([r.cancelled, r.order.stage], [false, 'In Production']); assert.match(r.order.cancelRequest, /Declined/)
+})
+test('inspection needs a real photo, which only signed-in staff can open', async () => {
+  const o = await ok('POST', '/orders/walk-in', hub, walkIn(await someone())), [g, last] = await ok('GET', `/orders/${o.id}/garments`, hub)
+  await refused(422, 'POST', `/garments/${g.id}/inspect`, hub, seen, /photo/)
+  const files = (await readdir(uploads)).length
+  await refused(422, 'POST', `/garments/${g.id}/photos`, hub, Buffer.from('<script>alert(1)</script>'), /JPEG/)
+  await refused(404, 'POST', `/garments/${g.id}/photos`, tvm, PNG)
+  await refused(413, 'POST', `/garments/${g.id}/photos`, hub, Buffer.alloc(9_000_000))
+  assert.equal((await readdir(uploads)).length, files, 'a refused photo leaves no file')
+  const photo = (await ok('POST', `/garments/${g.id}/photos`, hub, PNG)).photos[0], link = `${base}/api/garments/${g.id}/photos/${photo}`
+  assert.equal((await fetch(link)).status, 401)
+  const r = await fetch(link, { headers: { authorization: `Bearer ${production}` } })
+  assert.equal(r.headers.get('content-type'), 'image/png'); assert.deepEqual(Buffer.from(await r.arrayBuffer()), PNG)
+  assert.equal((await fetch(link, { headers: { authorization: `Bearer ${tvm}` } })).status, 404)
+  assert.equal((await ok('POST', `/garments/${g.id}/inspect`, hub, seen)).inspected, true)
+  await refused(422, 'POST', '/quotations', hub, quote(o.id, 1), /every garment/)
+  await ok('POST', `/garments/${last.id}/photos`, hub, PNG)
+  await refused(422, 'PUT', `/orders/${o.id}/garment-count`, hub, { garmentCount: 1 }, /cannot be lower/)
+  assert.deepEqual((await ok('PUT', `/orders/${o.id}/garment-count`, hub, { garmentCount: 4 })).map((x: any) => x.number), [1, 2, 3, 4])
+  assert.equal((await ok('PUT', `/orders/${o.id}/garment-count`, hub, { garmentCount: 2 })).length, 2)
+})
+test('the customer approves one exact version', async () => {
+  const o = await ok('POST', '/orders/walk-in', hub, walkIn(await someone()))
+  await inspect(o.id)
+  await refused(422, 'POST', '/quotations', hub, quote(o.id, 3), /add up to 3/)
+  await refused(400, 'POST', '/quotations', hub, { orderId: o.id, lines: [{ garment: 'Shirt', service: 'Dry Clean', qty: 2, amount: 10.005 }] })
+  const v1 = await ok('POST', '/quotations', hub, quote(o.id, 2))
+  assert.deepEqual([v1.code, v1.total, v1.status], [`QT-${o.number}-V1`, 100.2, 'Draft'])
+  await refused(422, 'POST', `/quotations/${v1.id}/decide`, care, YES, /Only the version sent/)
+  await ok('POST', `/quotations/${v1.id}/send`, hub)
+  await refused(422, 'POST', '/quotations', hub, quote(o.id, 2), /what changed/)
+  const v2 = await ok('POST', '/quotations', hub, quote(o.id, 2, 'Discount'))
+  await refused(422, 'POST', `/quotations/${v1.id}/decide`, care, YES)
+  await ok('POST', `/quotations/${v2.id}/send`, hub)
+  await refused(404, 'POST', `/quotations/${v2.id}/decide`, tvm, YES)
+  const both = await Promise.all([YES, { ...YES, approved: false }].map((d) => call('POST', `/quotations/${v2.id}/decide`, care, d)))
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 422], 'only one decision counts')
+  assert.equal((await ok('GET', `/quotations?orderId=${o.id}`, hub)).total, 2)
+})
+test('approval sets the promised date in open days of the Hub, and keeps a date that staff typed', async () => {
+  const quoted = async (o: object = {}) => { const x = await ok('POST', '/orders/walk-in', hub, walkIn(await someone(), o)); await inspect(x.id); return x.id as string }
+  const at = async (id: string) => (await ok('GET', `/orders/${id}`, hub)).dueAt as string | null
+  const expected = async (days: number) => (await db.one<{ at: Date }>(`SELECT open_day_after('koc-hub', 'koc', now(), $1) AS at`, [days]))!.at.toISOString()
+  const a = await quoted(); assert.equal(await at(a), null); await approve(a, 2); assert.equal(new Date((await at(a))!).toISOString(), await expected(3))
+  const typed = later(200), b = await quoted({ dueAt: typed }); await approve(b, 2); assert.equal(new Date((await at(b))!).toISOString(), typed)
+  // A new approval counts again.
+  await db.many(`UPDATE orders SET due_at = now() - interval '1 day' WHERE id = $1`, [a]); await approve(a, 2); assert.equal(new Date((await at(a))!).toISOString(), await expected(3))
+  await refused(400, 'PATCH', '/company', owner, { promiseDays: 0 })
+  await ok('PATCH', '/company', owner, { promiseDays: null }); const c = await quoted(); await approve(c, 2); assert.equal(await at(c), null)
+  await ok('PATCH', '/company', owner, { promiseDays: 3 })
+  // Saturday 6 March 2027: Sunday is closed, and Tuesday becomes a holiday.
+  const from = async () => (await db.one<{ at: string }>(`SELECT to_char(open_day_after('koc-hub', 'koc', '2027-03-06T12:00+05:30', 3) AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS at`))!.at
+  assert.equal(await from(), '2027-03-10'); const h = await ok('POST', '/holidays', owner, { name: 'Test day', date: '2027-03-09', kind: 'Holiday', placeId: 'koc' }); assert.equal(await from(), '2027-03-11'); await ok('DELETE', `/holidays/${h.id}`, owner)
+})
+test('a rejected quotation closes the order', async () => {
+  const o = await ok('POST', '/orders/walk-in', hub, walkIn(await someone()))
+  await inspect(o.id)
+  const q = await ok('POST', '/quotations', hub, quote(o.id, 2))
+  await ok('POST', `/quotations/${q.id}/send`, hub); await ok('POST', `/quotations/${q.id}/decide`, care, { approved: false, channel: 'Customer PWA' })
+  const done = await ok('GET', `/orders/${o.id}`, hub)
+  assert.equal(done.stage, 'Returned Unprocessed'); assert.ok(done.closedAt)
+  await refused(422, 'POST', '/quotations', hub, quote(o.id, 2, 'Again'))
+})
+test('holding or releasing a garment cancels the old price, and a late release gets its own order', async () => {
+  const o = await ok('POST', '/orders/walk-in', hub, walkIn(await someone()))
+  await inspect(o.id)
+  const [g] = await ok('GET', `/orders/${o.id}/garments`, hub), q = await ok('POST', '/quotations', hub, quote(o.id, 2))
+  await ok('POST', `/quotations/${q.id}/send`, hub); await ok('POST', `/quotations/${q.id}/decide`, care, YES)
+  await ok('POST', `/garments/${g.id}/hold`, hub, { reason: 'Stain: ask the customer' })
+  const held = await ok('GET', `/orders/${o.id}`, hub)
+  assert.deepEqual([held.stage, held.amount, (await ok('GET', `/quotations/${q.id}`, hub)).status], ['Inspection', 0, 'Superseded'])
+  const rest = await ok('POST', '/quotations', hub, quote(o.id, 1, 'One garment on hold'))
+  await ok('POST', `/quotations/${rest.id}/send`, hub); await ok('POST', `/quotations/${rest.id}/decide`, care, YES)
+  await db.many(`UPDATE orders SET stage = 'In Production' WHERE id = $1`, [o.id])
+  const { linkedOrderId } = await ok('POST', `/garments/${g.id}/release`, hub), linked = await ok('GET', `/orders/${linkedOrderId}`, hub)
+  assert.deepEqual([linked.linkedOrderId, linked.stage, (await ok('GET', `/orders/${linkedOrderId}/garments`, hub))[0].id], [o.id, 'Inspection', g.id])
+  assert.equal((await ok('GET', `/orders/${o.id}`, hub)).amount, 50.1, 'the approved price stays')
+})
+test('codes stay unique when many people work at once', async () => {
+  const c = await someone(), made = await Promise.all(Array.from({ length: 12 }, () => ok('POST', '/orders/walk-in', hub, walkIn(c))))
+  assert.equal(new Set(made.map((o) => o.code)).size, 12)
+})
+test('the schedule check explains closed days', async () => {
+  const ask = async (at: string) => (await ok('GET', `/schedule-check?locationId=koc-hub&at=${encodeURIComponent(at)}`, care)).warning
+  assert.match(await ask(`${new Date().getFullYear()}-12-25T11:00:00+05:30`), /Christmas/)
+  assert.match(await ask('2027-01-03T11:00:00+05:30'), /closed on that day/)
+  assert.match(await ask('2027-01-04T22:00:00+05:30'), /09:00 to 19:00/)
+  assert.equal(await ask('2027-01-04T11:00:00+05:30'), null)
+})

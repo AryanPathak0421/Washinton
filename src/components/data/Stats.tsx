@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom'
 export interface Stat { label: string; value: ReactNode; hint?: ReactNode; icon?: LucideIcon; to?: string; tone?: 'red' | 'amber' }
 /** Compact KPI strip: one surface split by hairlines rather than a wall of cards. */
 export function Stats({ items, className }: { items: Stat[]; className?: string }) {
-  const cols = items.length > 4 && items.length % 4 === 0 ? 'lg:grid-cols-4' : items.length >= 5 ? 'lg:grid-cols-5' : items.length === 4 ? 'lg:grid-cols-4' : items.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-2'
+  const cols = items.length > 4 && items.length % 4 === 0 ? 'lg:grid-cols-4' : items.length === 6 ? 'lg:grid-cols-3' : items.length >= 5 ? 'lg:grid-cols-5' : items.length === 4 ? 'lg:grid-cols-4' : items.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-2'
   return (
     <div className={clsx('overflow-hidden rounded-xl border bg-white shadow-card', className)}>
       <div className={clsx('-mr-px -mb-px grid grid-cols-2', items.length === 3 && 'sm:grid-cols-3', cols)}>

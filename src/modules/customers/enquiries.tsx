@@ -28,7 +28,7 @@ function EnquiryDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const open = e.status === 'New' || e.status === 'Follow-up'
   const convert = async () => {
     const { ok } = await confirm({ title: `Create a customer profile for ${e.name}?`, body: 'This adds a customer only. It does not create a pickup request or an order.', confirmLabel: 'Create profile' })
-    if (ok) { let key = ''; if (attempt(() => { key = convertEnquiry(e) }, 'Customer profile created.')) navigate(`/customers/${key}`) }
+    if (ok) { let key = ''; if (await attempt(async () => { key = await convertEnquiry(e) }, 'Customer profile created.')) navigate(`/customers/${key}`) }
   }
   return (
     <Drawer title={e.name} subtitle={<span className="flex items-center gap-2"><TagId muted>{e.code}</TagId><StatusBadge status={e.status} /></span>} onClose={onClose} footer={open && can('Enquiries', 'edit') && <><Button onClick={() => setFollow(true)}>Log follow-up</Button><Button variant="primary" onClick={convert}>Create customer profile</Button></>}>

@@ -1,0 +1,22 @@
+{
+  "id": "/user/",
+  "name": "Washinton Laundry",
+  "short_name": "Washinton",
+  "description": "Book a pickup, approve your quotation, track your order and pay your bill.",
+  "start_url": "/user/",
+  "scope": "/user/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "lang": "en-IN",
+  "background_color": "#12305a",
+  "theme_color": "#12305a",
+  "icons": [
+    { "src": "/user/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/user/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/user/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Book a pickup", "url": "/user/book", "icons": [{ "src": "/user/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "My orders", "url": "/user/orders", "icons": [{ "src": "/user/icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

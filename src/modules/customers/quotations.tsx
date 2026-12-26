@@ -1,4 +1,5 @@
-import { Plus, Trash2 } from 'lucide-react'
+import { useSession } from '@/services/session'
+import { Link2, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { DataTable } from '@/components/data/DataTable'
 import { FormDialog } from '@/components/data/EntityForm'
@@ -9,6 +10,7 @@ import { Button, Card, DescriptionList, EmptyState, Field, IconButton, Input, No
 import { StatusBadge, TagId } from '@/components/ui/status'
 import { useCan, useCollection, useLookup, useScoped } from '@/hooks/useData'
 import { Page } from '@/layouts/Page'
+import { copyCustomerLink } from '@/services/api'
 import { decideQuotation, saveQuotation, sendQuotation } from '@/services/customers.service'
 import type { ApprovalChannel, Order, Quotation, QuotationLine } from '@/types'
 import { ago, dateTime, inr } from '@/utils/format'
@@ -30,7 +32,7 @@ export function QuotationEditor({ order, onClose }: { order?: Order; onClose: ()
   const revision = quotes.some((q) => q.orderId === orderId), valid = orderId && lines.length > 0 && lines.every((l) => l.garment && l.service && l.qty > 0 && l.amount > 0) && (!revision || reason.trim())
   const count = garments.filter((g) => g.orderId === orderId && g.stage !== 'Held').length
   return (
-    <Modal size="lg" title={revision ? 'Revise quotation' : 'Prepare quotation'} subtitle="Saved as a new version. Earlier versions are kept." onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!valid} onClick={() => attempt(() => { saveQuotation(orders.find((o) => o.id === orderId)!, lines, reason) }, 'Draft quotation saved.') && onClose()}>Save draft</Button></>}>
+    <Modal size="lg" title={revision ? 'Revise quotation' : 'Prepare quotation'} subtitle="Saved as a new version. Earlier versions are kept." onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!valid} onClick={async () => { if (await attempt(() => saveQuotation(orders.find((o) => o.id === orderId)!, lines, reason), 'Draft quotation saved.')) onClose() }}>Save draft</Button></>}>
       {eligible.length || order ? (
         <div className="space-y-4">
           <Field label="Order" htmlFor="q-order"><Select id="q-order" value={orderId} disabled={!!order} onChange={(e) => { setOrderId(e.target.value); setLines(linesFor(e.target.value)) }} options={(order ? [order] : eligible).map((o) => ({ value: o.id, label: `${o.code}, ${customer(o.customerId)?.name}` }))} /></Field>
@@ -56,11 +58,11 @@ export function DecisionDialog({ q, approve, onClose }: { q: Quotation; approve:
   return <FormDialog as="modal" size="sm" columns={1} title={approve ? 'Record approval' : 'Record rejection'} subtitle={`${q.code}, ${inr(q.total)}`} fields={[{ name: 'channel', label: 'How the customer replied', type: 'select', required: true, options: ['Customer PWA', 'Secure WhatsApp link', 'Customer Care (verbal)'], help: (v) => (v.channel === 'Customer Care (verbal)' ? 'Your name is recorded with this approval.' : undefined) }, ...(approve ? [] : [{ name: 'note', label: 'Reason', type: 'textarea' as const, required: true, help: 'All garments return unprocessed. Washinton bears the return cost, so record it as an expense.' }])]} submitLabel={approve ? 'Approve this version' : 'Reject quotation'} success={approve ? 'Approval recorded. QR labels can now be issued.' : 'Rejection recorded. Arrange the return.'} onClose={onClose} onSubmit={(v) => decideQuotation(q, approve, v.channel as ApprovalChannel, v.note)} />
 }
 function QuotationDrawer({ id, onClose }: { id: string; onClose: () => void }) {
-  const q = useCollection('quotations').find((x) => x.id === id)!, order = useLookup('orders')(q.orderId), can = useCan(), { attempt } = useFeedback()
+  const q = useCollection('quotations').find((x) => x.id === id)!, order = useLookup('orders')(q.orderId), can = useCan(), { attempt } = useFeedback(), { whatsappConnected: whatsapp } = useSession()
   const [edit, setEdit] = useState(false), [decide, setDecide] = useState<boolean | null>(null)
   const open = order && ['Inspection', 'Awaiting Approval'].includes(order.stage) && ['Draft', 'Sent'].includes(q.status)
   return (
-    <Drawer title="Quotation" subtitle={<span className="flex items-center gap-2"><TagId muted>{q.code}</TagId><StatusBadge status={q.status} /></span>} onClose={onClose} footer={open && can('Quotations', 'edit') && <><Button onClick={() => setEdit(true)}>Revise</Button>{q.status === 'Draft' ? <Button variant="primary" onClick={() => attempt(() => sendQuotation(q), 'Marked as sent. WhatsApp delivery starts once the integration is connected.')}>Send to customer</Button> : <><Button variant="danger" onClick={() => setDecide(false)}>Reject</Button><Button variant="primary" onClick={() => setDecide(true)}>Record approval</Button></>}</>}>
+    <Drawer title="Quotation" subtitle={<span className="flex items-center gap-2"><TagId muted>{q.code}</TagId><StatusBadge status={q.status} /></span>} onClose={onClose} footer={open && can('Quotations', 'edit') && <>{q.status === 'Sent' && <Button icon={Link2} onClick={() => attempt(() => copyCustomerLink('quotations', q.id), 'Link copied. The customer can approve or reject on it.')}>Copy link</Button>}<Button onClick={() => setEdit(true)}>Revise</Button>{q.status === 'Draft' ? <Button variant="primary" onClick={() => attempt(() => sendQuotation(q.id), whatsapp ? 'Quotation sent.' : 'Marked as sent. WhatsApp is not connected, so copy the link and send it yourself, or call the customer.')}>Send to customer</Button> : <><Button variant="danger" onClick={() => setDecide(false)}>Reject</Button><Button variant="primary" onClick={() => setDecide(true)}>Record approval</Button></>}</>}>
       <DescriptionList items={[['Order', <OrderLink key="o" id={q.orderId} />], ['Customer', <CustomerName key="c" id={q.customerId} />], ['Version', String(q.version)], ['Created', dateTime(q.createdAt)], ['Rider estimate', q.riderEstimate ? `${inr(q.riderEstimate)} (provisional)` : 'None'], ['Decision', q.decidedAt ? `${dateTime(q.decidedAt)}, ${q.channel}` : 'Waiting'], ...(q.recordedBy ? [['Recorded by', q.recordedBy] as [string, string]] : [])]} />
       {q.changeReason && <Notice tone="warning">{q.changeReason}</Notice>}<Lines q={q} />
       {edit && order && <QuotationEditor order={order} onClose={() => { setEdit(false); onClose() }} />}{decide !== null && <DecisionDialog q={q} approve={decide} onClose={() => setDecide(null)} />}

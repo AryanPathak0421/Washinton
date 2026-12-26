@@ -2,6 +2,7 @@ import clsx from 'clsx'
 import { AlertTriangle, CheckCircle2, X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useSaving } from '@/hooks/useData'
 import { RuleError } from '@/services/store'
 import { Button, Field, IconButton, Textarea } from './primitives'
 
@@ -67,8 +68,8 @@ interface ConfirmOptions { title: string; body?: ReactNode; confirmLabel: string
 interface Feedback {
   toast: (text: string, tone?: Toast['tone']) => void
   confirm: (o: ConfirmOptions) => Promise<{ ok: boolean; reason: string }>
-  /** Runs an action, reports business-rule failures, returns whether it worked. */
-  attempt: (action: () => void, success?: string) => boolean
+  /** Runs an action, reports why it was refused, and tells whether it worked. A second click waits for the first. */
+  attempt: (action: () => unknown, success?: string) => Promise<boolean>
 }
 const FeedbackContext = createContext<Feedback | null>(null)
 export const useFeedback = () => useContext(FeedbackContext)!
@@ -76,7 +77,7 @@ export const useFeedback = () => useContext(FeedbackContext)!
 export function FeedbackProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([])
   const [pending, setPending] = useState<(ConfirmOptions & { resolve: (v: { ok: boolean; reason: string }) => void }) | null>(null)
-  const seq = useRef(0)
+  const seq = useRef(0), running = useRef(false), saving = useSaving()
   const dismiss = (id: number) => setToasts((t) => t.filter((x) => x.id !== id))
   const toast = useCallback<Feedback['toast']>((text, tone = 'success') => {
     const id = ++seq.current
@@ -84,16 +85,19 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     setTimeout(() => dismiss(id), tone === 'error' ? 7000 : 4000)
   }, [])
   const confirm = useCallback<Feedback['confirm']>((o) => new Promise((resolve) => setPending({ ...o, resolve })), [])
-  const attempt = useCallback<Feedback['attempt']>((action, success) => {
-    try { action(); if (success) toast(success); return true } catch (e) {
+  const attempt = useCallback<Feedback['attempt']>(async (action, success) => {
+    if (running.current) return false
+    running.current = true
+    try { await action(); if (success) toast(success); return true } catch (e) {
       if (!(e instanceof RuleError)) throw e
       toast(e.message, 'error'); return false
-    }
+    } finally { running.current = false }
   }, [toast])
   const value = useMemo(() => ({ toast, confirm, attempt }), [toast, confirm, attempt])
   return (
     <FeedbackContext.Provider value={value}>
       {children}
+      {saving && <div role="progressbar" aria-label="Saving" className="pointer-events-none fixed inset-x-0 top-0 z-[70] h-1 animate-pulse bg-brand-500" />}
       {pending && <ConfirmDialog options={pending} onDone={(v) => { pending.resolve(v); setPending(null) }} />}
       {createPortal(
         <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-4 z-[60] flex flex-col items-end gap-2 sm:left-auto sm:w-96">

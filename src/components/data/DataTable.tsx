@@ -6,7 +6,7 @@ import { useMediaQuery } from '@/hooks/useData'
 import type { PermissionModule } from '@/types'
 import { inRange, presetRange, rangeLabel } from '@/utils/range'
 import { DateRangePicker } from './DateRangePicker'
-import { ExportButton } from './ExportButton'
+import { ExportButton, textOf } from './ExportButton'
 
 export interface Column<T> {
   key: string
@@ -76,6 +76,8 @@ export function DataTable<T extends { id: string }>({ rows, columns, searchText,
   const title = columns.find((c) => c.mobile === 'title') ?? columns[0]
   const status = columns.find((c) => c.mobile === 'status')
 
+  // Amounts and counts go out as plain numbers, everything else as the words on screen.
+  const table = () => { const cols = columns.filter((c) => c.header); return [cols.map((c) => c.header), ...visible.map((r) => cols.map((c) => { const v = c.align && c.sort?.(r); return typeof v === 'number' ? v : textOf(c.cell(r)) }))] }
   const actionButtons = (r: T) => {
     const list = actions?.(r) ?? []
     return list.map((a) => <Button key={a.label} size="sm" variant={a.danger ? 'danger' : a.primary ? 'primary' : 'secondary'} onClick={(e) => { e.stopPropagation(); a.onClick() }}>{a.label}</Button>)
@@ -98,7 +100,7 @@ export function DataTable<T extends { id: string }>({ rows, columns, searchText,
             {dateOf && <DateRangePicker value={range} onChange={change(setRange)} />}
             {activeFilters > 0 && <Button variant="ghost" icon={X} onClick={clear}>Clear</Button>}
           </div>
-          {exportAs && <div className="ml-auto"><ExportButton {...exportAs} rows={visible.length} filters={filterText} /></div>}
+          {exportAs && <div className="ml-auto"><ExportButton {...exportAs} table={table} filters={filterText} /></div>}
         </div>
       )}
 
