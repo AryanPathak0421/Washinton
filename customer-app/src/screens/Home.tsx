@@ -24,7 +24,7 @@ export function Home() {
     <div className="-mb-24 min-h-dvh bg-white pb-24 [--hole:white]">
       <Top>
         <header className="flex items-center gap-2.5 px-5 pt-3">
-          <div className="min-w-0 flex-1"><h1 className="truncate text-xl leading-tight font-bold tracking-tight">{slot ? `Pickup ${dayIn(slot.at).split(',')[0]}, ${time(slot.at)}` : me ? `${hello()}, ${me.name.split(' ')[0]}` : '\u00a0'}</h1>
+          <div className="min-w-0 flex-1"><h1 className="truncate text-xl leading-tight font-bold tracking-tight">{slot ? `Next slot ${dayIn(slot.at).split(',')[0]}, ${time(slot.at)}` : me ? `${hello()}, ${me.name.split(' ')[0]}` : '\u00a0'}</h1>
             {me && <Link to={home ? '/account/addresses' : '/account/addresses/new'} className="-mb-2 flex min-h-9 max-w-full items-center gap-1 text-[13px]"><span className="truncate">{home ? <><b className="font-semibold">{home.label}</b> · {home.line}, {home.locality}</> : 'Add your address'}</span><ChevronDown className="size-4 shrink-0" aria-hidden /></Link>}</div>
           <Link to="/notifications" aria-label={unread ? `Notifications, ${unread} new` : 'Notifications'} className={round}><Bell className="size-5" aria-hidden />{unread > 0 && <span className="tnum absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-600 px-1 text-[11px] font-bold text-white ring-2 ring-white">{Math.min(unread, 99)}</span>}</Link>
           <Link to="/account" aria-label="Your account" className={round}><UserRound className="size-5" aria-hidden /></Link>

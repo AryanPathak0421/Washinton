@@ -9,6 +9,8 @@ const eligible = (orderId: string) => garmentsOf(orderId).filter((g) => g.stage 
 /* ---------- QR ---------- */
 export const issueQr = async (order: Order) => (await save<unknown[]>('POST', `/orders/${order.id}/labels`)).length
 /** A reprint keeps the same Garment ID. */
+/** A garment stays "Ready" in the records. Once its order is delivered, people should read "Handed over". */
+export const stageLabel = (g: Garment, order?: Order) => (g.stage === 'Ready' && order?.stage === 'Delivered' ? 'Handed over' : undefined)
 export const reprintQr = (g: Garment) => save('POST', `/garments/${g.id}/reprint`)
 
 /* ---------- Floor ---------- */
