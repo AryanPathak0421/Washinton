@@ -18,7 +18,7 @@ import { TransferScreen } from '@/screens/Transfer'
 
 const TABS: [string, string, LucideIcon][] = [['/', 'Stops', RouteIcon], ['/done', 'Done', CircleCheckBig], ['/account', 'Account', UserRound]]
 const Tabs = () => (
-  <nav aria-label="Main" className="safe-bottom fixed inset-x-0 bottom-0 z-20 mx-auto max-w-md border-t bg-white"><div className="flex">{TABS.map(([to, label, Icon]) => <NavLink key={to} to={to} end className={({ isActive }) => clsx('flex min-h-16 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-semibold', isActive ? 'text-brand-600' : 'text-ink-mute')}><Icon className="size-6" aria-hidden />{label}</NavLink>)}</div></nav>
+  <nav aria-label="Main" className="safe-bottom fixed inset-x-0 bottom-0 z-20 mx-auto max-w-md rounded-t-3xl bg-white/90 shadow-[0_-8px_24px_-12px_rgb(12_32_62/0.25)] backdrop-blur-xl"><div className="flex">{TABS.map(([to, label, Icon]) => <NavLink key={to} to={to} end className={({ isActive }) => clsx('flex min-h-16 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-semibold', isActive ? 'text-brand-600' : 'text-ink-mute')}>{({ isActive }) => <><span className={clsx('grid h-7.5 w-14 place-items-center rounded-full transition-colors', isActive && 'bg-brand-100')}><Icon className="size-5.5" aria-hidden /></span>{label}</>}</NavLink>)}</div></nav>
 )
 function Signed() {
   const { data: me, error, reload } = useMe()

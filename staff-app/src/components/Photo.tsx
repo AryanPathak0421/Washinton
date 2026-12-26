@@ -11,7 +11,7 @@ function Photo({ path, alt }: { path: string; alt: string }) {
     return () => { gone = true; if (made) URL.revokeObjectURL(made) }
   }, [path])
   if (!url) return <span className={`grid size-24 place-items-center rounded-xl bg-line text-ink-mute ${failed ? '' : 'anim-shimmer'}`}>{failed && <ImageOff className="size-5" aria-label="Photo could not load" />}</span>
-  return <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={alt} className="size-24 rounded-xl object-cover ring-1 ring-line" /></a>
+  return <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={alt} className="size-24 rounded-xl object-cover shadow-card" /></a>
 }
 export const Photos = ({ g }: { g: Garment }) => <div className="flex flex-wrap gap-2">{g.photos.map((id, i) => <Photo key={id} path={`/garments/${g.id}/photos/${id}`} alt={`Condition photo ${i + 1}`} />)}</div>
 

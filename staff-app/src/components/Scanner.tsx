@@ -49,10 +49,10 @@ export function Scanner({ label, onCode }: { label: string; onCode: (code: strin
   const enter = (e: FormEvent) => { e.preventDefault(); if (typed.trim()) { onCode(typed.trim().toUpperCase()); setTyped('') } }
   return (
     <div className="space-y-3">
-      {problem ? <div className="flex items-start gap-3 rounded-2xl bg-white p-4 ring-1 ring-line"><CameraOff className="size-6 shrink-0 text-ink-mute" aria-hidden /><p>{problem}</p></div> : (
+      {problem ? <div className="flex items-start gap-3 rounded-2xl bg-white p-4 shadow-card"><CameraOff className="size-6 shrink-0 text-ink-mute" aria-hidden /><p>{problem}</p></div> : (
         <div className="relative aspect-[4/3] max-h-[46dvh] w-full overflow-hidden rounded-2xl bg-brand-950">
           <video ref={video} muted playsInline className="size-full object-cover" aria-label="Camera" />
-          <span aria-hidden className="absolute top-1/2 left-1/2 aspect-square h-3/5 -translate-1/2 rounded-3xl border-4 border-emerald-400" />
+          <span aria-hidden className="absolute top-1/2 left-1/2 aspect-square h-3/5 -translate-1/2 rounded-3xl border-4 border-mint-400" />
           <p className="absolute inset-x-0 bottom-3 text-center text-sm font-semibold text-white [text-shadow:0_1px_4px_#000]">{label}</p>
         </div>
       )}

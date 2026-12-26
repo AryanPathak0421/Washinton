@@ -1,9 +1,9 @@
-import { Clock, Minus, Plus } from 'lucide-react'
+import { Minus, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { ReasonSheet } from '@/components/ReasonSheet'
-import { Badge, Button, Card, Fact, Input, Loading, Notice, Page, Sheet, useFeedback } from '@/components/ui'
-import { PlaceCard, Where, addressLine } from '@/components/Where'
+import { Button, Card, Fact, Input, Loading, Notice, Page, Sheet, useFeedback } from '@/components/ui'
+import { PlaceCard, StopTop, Where, addressLine } from '@/components/Where'
 import { save, useApi } from '@/lib/api'
 import { plural, tel, when } from '@/lib/format'
 import { pickupTask, usePlaces } from '@/lib/tasks'
@@ -16,9 +16,8 @@ export function PickupScreen() {
   if (!p) return <Page title="Pickup" back="/"><Loading error={error} retry={reload} /></Page>
   const t = pickupTask(p), going = p.status === 'On the way', carrying = p.status === 'Picked up', wrong = carrying && p.bag!.received !== null && p.bag!.received !== p.bag!.bags
   return (
-    <Page title={p.code} back="/" foot={p.status === 'Assigned' ? <Button busy={busy} onClick={() => start(path)}>{label('Start')}</Button> : going ? <><Button look="plain" onClick={() => setAsk('fail')}>Not possible</Button><Button onClick={() => setAsk('collect')}>Collected</Button></> : undefined}>
-      <div className="flex items-center justify-between gap-3"><Badge tone={t.tone}>{t.text}</Badge><p className="flex items-center gap-1.5 text-sm font-semibold"><Clock className="size-4 text-ink-mute" aria-hidden />{when(p.scheduledAt)}</p></div>
-      {carrying && <section className="rounded-2xl bg-brand-900 p-5 text-center text-white"><p className="font-semibold text-brand-100">Show this at the Hub</p><p className="tnum my-1 text-3xl font-bold tracking-wide break-all">{p.bag!.code}</p><p className="text-brand-100">{plural(p.bag!.bags, 'bag')}, {p.estWeightKg} kg</p></section>}
+    <Page title={p.code} back="/" hero={<StopTop t={t} at={when(p.scheduledAt)} />} foot={p.status === 'Assigned' ? <Button busy={busy} onClick={() => start(path)}>{label('Start')}</Button> : going ? <><Button look="plain" onClick={() => setAsk('fail')}>Not possible</Button><Button onClick={() => setAsk('collect')}>Collected</Button></> : undefined}>
+      {carrying && <section className="rounded-2xl bg-amber-300 p-5 text-center text-brand-950 shadow-card"><p className="font-semibold">Show this at the Hub</p><p className="tnum my-1 text-3xl font-bold tracking-wide break-all">{p.bag!.code}</p><p>{plural(p.bag!.bags, 'bag')}, {p.estWeightKg} kg</p></section>}
       {wrong && <Notice tone="red" action={support && <Button look="plain" href={tel(support)} className="min-h-10 px-4 text-sm">Call the office</Button>}>You brought {plural(p.bag!.bags, 'bag')}, but the Hub counted {p.bag!.received}. Count again together.</Notice>}
       {carrying && !wrong && <Notice>The Hub counts the bags and accepts them in their own account. After that, this stop is done.</Notice>}
       {p.failReason && <Notice tone="amber">{p.failReason}</Notice>}

@@ -5,41 +5,42 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ApiError } from '@/lib/api'
 
 /* ---------- Buttons ---------- */
-const looks = { primary: 'bg-brand-600 text-white active:bg-brand-700', plain: 'border bg-white text-ink active:bg-canvas', danger: 'border border-red-200 bg-white text-red-700 active:bg-red-50', quiet: 'text-brand-600 active:bg-brand-50' }
+const looks = { primary: 'bg-brand-600 text-white shadow-card active:bg-brand-700', plain: 'border border-line-strong bg-white text-ink active:bg-canvas', danger: 'border border-red-200 bg-white text-red-700 active:bg-red-50', quiet: 'text-brand-600 active:bg-brand-50' }
 interface ButtonProps { look?: keyof typeof looks; icon?: LucideIcon; to?: string; href?: string; busy?: boolean; disabled?: boolean; type?: 'button' | 'submit'; onClick?: () => void; className?: string; children: ReactNode }
 export function Button({ look = 'primary', icon: Icon, to, href, busy, disabled, type = 'button', onClick, className, children }: ButtonProps) {
-  const cls = clsx('inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 text-center font-semibold transition-colors disabled:opacity-45', looks[look], className), inside = <>{Icon && <Icon className="size-5 shrink-0" aria-hidden />}{children}</>
+  const cls = clsx('inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 text-center font-semibold transition active:scale-[0.98] disabled:opacity-45', looks[look], className), inside = <>{Icon && <Icon className="size-5 shrink-0" aria-hidden />}{children}</>
   if (to) return <Link to={to} className={cls}>{inside}</Link>
   if (href) return <a href={href} className={cls} {...(href.startsWith('http') && { target: '_blank', rel: 'noopener noreferrer' })}>{inside}</a>
   return <button type={type} disabled={disabled || busy} aria-busy={busy} onClick={onClick} className={cls}>{inside}</button>
 }
 
 /* ---------- Page ---------- */
-/** A screen with its title. `back` is where the arrow goes if the app was opened on this very screen. */
-export function Page({ title, back, action, foot, children }: { title: string; back?: string; action?: ReactNode; foot?: ReactNode; children: ReactNode }) {
+/** A screen with its title. `back` is where the arrow goes if the app was opened on this very screen. `hero` is the one thing to know here, on navy. */
+export function Page({ title, back, action, hero, foot, children }: { title: string; back?: string; action?: ReactNode; hero?: ReactNode; foot?: ReactNode; children: ReactNode }) {
   const navigate = useNavigate()
   useEffect(() => { document.title = `${title} · Rider` }, [title])
   return (
     <>
-      <header className="safe-top sticky top-0 z-20 bg-canvas/95 backdrop-blur">
+      <header className={clsx('safe-top sticky top-0 z-20', hero ? 'bg-brand-900 text-white' : 'bg-canvas/95 backdrop-blur')}>
         <div className={clsx('flex min-h-15 items-center gap-1 pr-4', back ? 'pl-1.5' : 'pl-5')}>
-          {back && <button type="button" aria-label="Back" onClick={() => ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate(back, { replace: true }))} className="grid size-11 place-items-center rounded-full active:bg-line"><ArrowLeft className="size-5.5" aria-hidden /></button>}
+          {back && <button type="button" aria-label="Back" onClick={() => ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate(back, { replace: true }))} className={clsx('grid size-11 place-items-center rounded-full', hero ? 'active:bg-white/15' : 'active:bg-line')}><ArrowLeft className="size-5.5" aria-hidden /></button>}
           <h1 className={clsx('min-w-0 flex-1 truncate font-bold tracking-tight', back ? 'text-lg' : 'text-2xl')}>{title}</h1>{action}
         </div>
       </header>
-      <div className={clsx('space-y-4 px-5 pt-1', foot ? 'pb-28' : 'pb-8')}>{children}</div>
-      {foot && <div className="safe-bottom fixed inset-x-0 bottom-0 z-20 mx-auto max-w-md border-t bg-white"><div className="flex gap-3 px-5 py-3 *:flex-1">{foot}</div></div>}
+      {hero && <div className="-mt-px rounded-b-[1.75rem] bg-brand-900 px-5 pt-1 pb-5 text-white">{hero}</div>}
+      <div className={clsx('space-y-4 px-5', hero ? 'pt-5' : 'pt-1', foot ? 'pb-28' : 'pb-8')}>{children}</div>
+      {foot && <div className="safe-bottom fixed inset-x-0 bottom-0 z-20 mx-auto max-w-md rounded-t-3xl bg-white shadow-[0_-8px_24px_-12px_rgb(12_32_62/0.25)]"><div className="flex gap-3 px-5 py-3 *:flex-1">{foot}</div></div>}
     </>
   )
 }
 export const Card = ({ title, action, className, children }: { title?: string; action?: ReactNode; className?: string; children: ReactNode }) => (
-  <section className={clsx('rounded-2xl bg-white p-4 ring-1 ring-line', className)}>{title && <div className="mb-3 flex items-center justify-between gap-3"><h2 className="font-bold">{title}</h2>{action}</div>}{children}</section>
+  <section className={clsx('rounded-2xl bg-white p-4 shadow-card', className)}>{title && <div className="mb-3 flex items-center justify-between gap-3"><h2 className="font-bold">{title}</h2>{action}</div>}{children}</section>
 )
 export function Row({ icon: Icon, title, note, end, to, onClick }: { icon?: LucideIcon; title: ReactNode; note?: ReactNode; end?: ReactNode; to?: string; onClick?: () => void }) {
   const inside = <>{Icon && <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600"><Icon className="size-5" aria-hidden /></span>}<span className="min-w-0 flex-1"><span className="block font-semibold">{title}</span>{note && <span className="block text-sm text-ink-mute">{note}</span>}</span>{end}{(to || onClick) && <ChevronRight className="size-5 shrink-0 text-ink-mute" aria-hidden />}</>, cls = 'flex w-full items-center gap-3 px-4 py-3.5 text-left'
   return <li>{to ? <Link to={to} className={clsx(cls, 'active:bg-canvas')}>{inside}</Link> : onClick ? <button type="button" onClick={onClick} className={clsx(cls, 'active:bg-canvas')}>{inside}</button> : <div className={cls}>{inside}</div>}</li>
 }
-export const Rows = ({ children }: { children: ReactNode }) => <ul className="divide-y overflow-hidden rounded-2xl bg-white ring-1 ring-line">{children}</ul>
+export const Rows = ({ children }: { children: ReactNode }) => <ul className="divide-y overflow-hidden rounded-2xl bg-white shadow-card">{children}</ul>
 export const Fact = ({ label, strong, children }: { label: string; strong?: boolean; children: ReactNode }) => <div className={clsx('flex justify-between gap-4', strong && 'text-lg font-bold')}><dt className={strong ? '' : 'text-ink-mute'}>{label}</dt><dd className="tnum text-right">{children}</dd></div>
 
 export type Tone = 'blue' | 'green' | 'amber' | 'red' | 'grey'
@@ -47,10 +48,10 @@ const tones: Record<Tone, string> = { blue: 'bg-brand-50 text-brand-700', green:
 export const Badge = ({ tone, children }: { tone: Tone; children: ReactNode }) => <span className={clsx('inline-block rounded-md px-2 py-0.5 text-[13px] font-semibold', tones[tone])}>{children}</span>
 export function Notice({ tone = 'blue', children, action }: { tone?: 'blue' | 'green' | 'amber' | 'red'; children: ReactNode; action?: ReactNode }) {
   const Icon = tone === 'green' ? CheckCircle2 : tone === 'blue' ? Info : AlertCircle
-  return <div role={tone === 'red' ? 'alert' : undefined} className={clsx('flex items-start gap-2.5 rounded-xl px-3.5 py-3 text-sm', tones[tone])}><Icon className="mt-px size-4.5 shrink-0" aria-hidden /><div className="min-w-0 flex-1">{children}{action && <div className="mt-2">{action}</div>}</div></div>
+  return <div role={tone === 'red' ? 'alert' : undefined} className={clsx('flex items-start gap-2.5 rounded-2xl px-4 py-3 text-sm', tone === 'blue' ? 'bg-brand-100 text-brand-900' : tone === 'green' ? 'bg-emerald-100 text-emerald-950' : tones[tone])}><Icon className="mt-px size-4.5 shrink-0" aria-hidden /><div className="min-w-0 flex-1">{children}{action && <div className="mt-2">{action}</div>}</div></div>
 }
 export function Empty({ icon: Icon, title, children, action }: { icon: LucideIcon; title: string; children?: ReactNode; action?: ReactNode }) {
-  return <div className="flex flex-col items-center px-6 py-14 text-center"><span className="mb-4 grid size-16 place-items-center rounded-full bg-brand-100 text-brand-600"><Icon className="size-7" aria-hidden /></span><h2 className="text-lg font-bold">{title}</h2>{children && <p className="mt-1 max-w-72 text-ink-soft">{children}</p>}{action && <div className="mt-5">{action}</div>}</div>
+  return <div className="flex flex-col items-center px-6 py-14 text-center"><span className="mb-5 grid size-20 rotate-[-5deg] place-items-center rounded-3xl bg-white text-brand-600 shadow-card"><Icon className="size-9" strokeWidth={1.75} aria-hidden /></span><h2 className="text-lg font-bold">{title}</h2>{children && <p className="mt-1 max-w-72 text-ink-soft">{children}</p>}{action && <div className="mt-5">{action}</div>}</div>
 }
 /** What stands in for data that is not here yet, or could not come. */
 export function Loading({ error, retry, rows = 3 }: { error?: Error; retry: () => void; rows?: number }) {
@@ -77,7 +78,7 @@ export const Tick = ({ checked, onValue, label, note }: { checked: boolean; onVa
 )
 /** One choice out of a few, as buttons. */
 export function Choice<T extends string | number>({ label, options, value, onValue, className }: { label: string; options: { value: T; label: ReactNode; off?: boolean }[]; value: T | null; onValue: (v: T) => void; className?: string }) {
-  return <div role="radiogroup" aria-label={label} className={clsx('flex gap-2', className)}>{options.map((o) => <button key={o.value} type="button" role="radio" aria-checked={o.value === value} disabled={o.off} onClick={() => onValue(o.value)} className={clsx('min-h-11 shrink-0 rounded-xl border px-3.5 font-medium transition-colors disabled:text-ink-mute disabled:line-through disabled:opacity-50', o.value === value ? 'border-brand-600 bg-brand-600 text-white' : 'border-line-strong bg-white')}>{o.label}</button>)}</div>
+  return <div role="radiogroup" aria-label={label} className={clsx('flex gap-2', className?.includes('flex-col') && '*:rounded-2xl', className)}>{options.map((o) => <button key={o.value} type="button" role="radio" aria-checked={o.value === value} disabled={o.off} onClick={() => onValue(o.value)} className={clsx('min-h-11 shrink-0 rounded-full border px-4 font-medium transition-colors disabled:text-ink-mute disabled:line-through disabled:opacity-50', o.value === value ? 'border-brand-600 bg-brand-600 text-white' : 'border-line-strong bg-white')}>{o.label}</button>)}</div>
 }
 
 /* ---------- Sheet and messages ---------- */
@@ -86,7 +87,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   useEffect(() => { const d = ref.current!; d.showModal(); return () => d.close() }, [])
   return (
     <dialog ref={ref} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose() }} onClick={(e) => { if (e.target === ref.current) onClose() }} className="anim-rise safe-bottom m-0 mx-auto mt-auto max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-0 text-ink backdrop:bg-brand-950/55">
-      <div className="p-5"><div className="mb-3 flex items-start justify-between gap-3"><h2 id={id} className="text-xl font-bold tracking-tight">{title}</h2><button type="button" aria-label="Close" onClick={onClose} className="-mt-1.5 -mr-2 grid size-11 shrink-0 place-items-center rounded-full active:bg-canvas"><X className="size-5" aria-hidden /></button></div>{children}</div>
+      <div className="px-5 pt-3 pb-5"><span className="mx-auto mb-3 block h-1 w-10 rounded-full bg-line-strong" aria-hidden /><div className="mb-3 flex items-start justify-between gap-3"><h2 id={id} className="text-xl font-bold tracking-tight">{title}</h2><button type="button" aria-label="Close" onClick={onClose} className="-mt-1.5 -mr-2 grid size-11 shrink-0 place-items-center rounded-full active:bg-canvas"><X className="size-5" aria-hidden /></button></div>{children}</div>
     </dialog>
   )
 }
@@ -110,7 +111,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     <FeedbackContext.Provider value={value}>
       {children}
       <div ref={box} popover="manual" role="status" className="fixed inset-auto top-[max(0.75rem,env(safe-area-inset-top))] left-1/2 m-0 w-[min(100%-2rem,26rem)] -translate-x-1/2 bg-transparent p-0">
-        {message && <div className={clsx('anim-fade flex items-start gap-2.5 rounded-xl px-4 py-3 font-medium text-white shadow-lg', message.bad ? 'bg-red-700' : 'bg-brand-950')}>{message.bad ? <AlertCircle className="mt-0.5 size-5 shrink-0" aria-hidden /> : <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-300" aria-hidden />}<p>{message.text}</p></div>}
+        {message && <div className={clsx('anim-fade flex items-start gap-2.5 rounded-2xl px-4 py-3 font-medium shadow-xl', message.bad ? 'bg-red-700 text-white' : 'bg-white text-ink ring-1 ring-line')}>{message.bad ? <AlertCircle className="mt-0.5 size-5 shrink-0" aria-hidden /> : <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600" aria-hidden />}<p>{message.text}</p></div>}
       </div>
     </FeedbackContext.Provider>
   )

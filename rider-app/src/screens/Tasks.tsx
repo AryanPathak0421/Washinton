@@ -1,13 +1,14 @@
 import clsx from 'clsx'
-import { Bell, CircleCheckBig, LocateFixed, LocateOff } from 'lucide-react'
+import { Bell, LocateFixed, LocateOff, UserRound, WalletMinimal } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Art, Scooter } from '@/components/Art'
 import { Stops } from '@/components/Stop'
-import { Button, Empty, Loading, Notice, Sheet, useFeedback } from '@/components/ui'
+import { Button, Loading, Notice, Sheet, useFeedback } from '@/components/ui'
 import { save, useApi } from '@/lib/api'
-import { addDays, day, inr, isoDay, plural } from '@/lib/format'
+import { addDays, day, dayIn, inr, isoDay, plural, time } from '@/lib/format'
 import type { Sharing } from '@/lib/position'
-import { useRider, useTasks, type Task } from '@/lib/tasks'
+import { useRider, useTasks, type Kind, type Task } from '@/lib/tasks'
 import type { List, Notification } from '@/lib/types'
 
 function Duty({ onDuty, id, busyWith }: { onDuty: boolean; id: string; busyWith: number }) {
@@ -15,9 +16,9 @@ function Duty({ onDuty, id, busyWith }: { onDuty: boolean; id: string; busyWith:
   const turn = (on: boolean) => attempt(() => save('POST', `/riders/${id}/duty`, { onDuty: on }), on ? 'You are on duty.' : 'You are off duty.')
   return (
     <>
-      <button type="button" role="switch" aria-checked={onDuty} disabled={busy} onClick={() => (onDuty && busyWith ? setAsk(true) : void turn(!onDuty))} className={clsx('mt-4 flex min-h-15 w-full items-center justify-between gap-3 rounded-2xl px-4 text-left transition-colors', onDuty ? 'bg-emerald-600' : 'bg-white/10')}>
-        <span><span className="block font-bold">{onDuty ? 'On duty' : 'Off duty'}</span><span className={clsx('block text-sm', onDuty ? 'text-emerald-50' : 'text-brand-100')}>{onDuty ? 'Tap when your day is over' : 'Tap to start your day'}</span></span>
-        <span aria-hidden className={clsx('flex h-8 w-14 shrink-0 items-center rounded-full p-1 transition-colors', onDuty ? 'justify-end bg-white' : 'bg-white/30')}><span className={clsx('size-6 rounded-full', onDuty ? 'bg-emerald-600' : 'bg-white')} /></span>
+      <button type="button" role="switch" aria-checked={onDuty} disabled={busy} onClick={() => (onDuty && busyWith ? setAsk(true) : void turn(!onDuty))} className="flex min-h-14 w-full items-center justify-between gap-3 rounded-full bg-white pr-3 pl-5 text-left text-ink shadow-card active:bg-canvas">
+        <span><span className="block leading-tight font-bold">{onDuty ? 'On duty' : 'Off duty'}</span><span className="block text-[13px] leading-tight text-ink-mute">{onDuty ? 'Tap when your day is over' : 'Tap to start your day'}</span></span>
+        <span aria-hidden className={clsx('flex h-8 w-14 shrink-0 items-center rounded-full p-1 transition-colors', onDuty ? 'justify-end bg-emerald-600' : 'bg-line-strong')}><span className="size-6 rounded-full bg-white shadow" /></span>
       </button>
       {ask && <Sheet title="Go off duty?" onClose={() => setAsk(false)}><p className="mb-5 text-ink-soft">You still have {plural(busyWith, 'stop')} under way. Finish first, or tell the office.</p><div className="flex gap-3 *:flex-1"><Button look="plain" onClick={() => setAsk(false)}>Stay on duty</Button><Button busy={busy} onClick={async () => { await turn(false); setAsk(false) }}>Go off duty</Button></div></Sheet>}
     </>
@@ -26,29 +27,41 @@ function Duty({ onDuty, id, busyWith }: { onDuty: boolean; id: string; busyWith:
 const Location = ({ state }: { state: Sharing }) => (state === 'blocked' ? <Notice tone="amber">Your location is off. Allow it for this site in your browser, so that customers can see when you are near.</Notice>
   : state === 'off' ? null : <p className="flex items-center gap-2 text-sm text-ink-mute">{state === 'on' ? <LocateFixed className="size-4 shrink-0 text-emerald-700" aria-hidden /> : <LocateOff className="size-4 shrink-0" aria-hidden />}{state === 'on' ? 'Sharing your location while this app is open' : state === 'waiting' ? 'Finding your location…' : 'No location just now. We keep trying.'}</p>)
 
+const title = 'mb-3 text-xl font-bold tracking-tight'
+const KINDS: [Kind, string][] = [['pickup', 'Pickups'], ['delivery', 'Deliveries'], ['transfer', 'Transfers']], round = 'relative grid size-10 shrink-0 place-items-center rounded-full bg-white text-brand-950 shadow-card active:bg-canvas'
 export function Tasks({ sharing }: { sharing: Sharing }) {
-  const { rider } = useRider(), { tasks, loaded, error, reload } = useTasks(true), { data: news } = useApi<List<Notification>>('/notifications?limit=50', 60)
+  const { rider } = useRider(), { tasks: all, loaded, error, reload } = useTasks(true), { data: news } = useApi<List<Notification>>('/notifications?limit=50', 60), [picked, setPicked] = useState<Kind | null>(null)
+  // The head is green on duty and navy off duty. The phone's own status bar follows.
+  const onDuty = !!rider?.onDuty, colour = onDuty ? '#0b6b50' : '#12305a'
   useEffect(() => { document.title = 'Rider · Washinton' }, [])
-  const unread = news?.rows.filter((n) => !n.read).length ?? 0, active = tasks.filter((t) => t.active), byTime = (a: Task, b: Task) => a.at.localeCompare(b.at), next = tasks.filter((t) => !t.active).sort(byTime)
-  const now = new Date().toISOString(), late = next.filter((t) => t.at < now), coming = next.filter((t) => t.at >= now), days = [...new Set(coming.map((t) => isoDay(t.at)))], today = tasks.filter((t) => t.active || isoDay(t.at) <= addDays(0)).length
+  useEffect(() => { const m = document.querySelector<HTMLMetaElement>('meta[name=theme-color]'); if (m) m.content = colour; return () => { if (m) m.content = '#12305a' } }, [colour])
+  const count = (k: Kind) => all.filter((t) => t.kind === k).length, kind = picked && count(picked) ? picked : null, tasks = kind ? all.filter((t) => t.kind === kind) : all
+  const split = (l: Task[]) => { const now = new Date().toISOString(), byTime = (a: Task, b: Task) => a.at.localeCompare(b.at), next = l.filter((t) => !t.active).sort(byTime); return { active: l.filter((t) => t.active).sort((a, b) => Number(!!a.waiting) - Number(!!b.waiting) || byTime(a, b)), late: next.filter((t) => t.at < now), coming: next.filter((t) => t.at >= now) } }
+  const run = split(all), first = run.active[0] ?? run.late[0] ?? run.coming[0], { active, late, coming } = split(tasks), days = [...new Set(coming.map((t) => isoDay(t.at)))], today = all.filter((t) => t.active || isoDay(t.at) <= addDays(0)).length, unread = news?.rows.filter((n) => !n.read).length ?? 0
   return (
-    <>
-      <header className="safe-top bg-brand-900 text-white"><div className="px-5 pt-4 pb-5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0"><h1 className="truncate text-2xl font-bold tracking-tight">{rider?.name.split(' ')[0] ?? '\u00a0'}</h1><p className="text-brand-200">{loaded ? `${plural(today, 'stop')} for today` : '\u00a0'}{rider && rider.cashInHand > 0 && ` · ${inr(rider.cashInHand)} cash with you`}</p></div>
-          <Link to="/notifications" aria-label={unread ? `Notifications, ${unread} new` : 'Notifications'} className="relative grid size-11 shrink-0 place-items-center rounded-full bg-white/10 active:bg-white/20"><Bell className="size-5.5" aria-hidden />{unread > 0 && <span className="absolute top-2 right-2.5 size-2.5 rounded-full bg-amber-400 ring-2 ring-brand-900" />}</Link>
+    <div className="-mb-20 min-h-dvh bg-white pb-20">
+      <header className="safe-top overflow-hidden rounded-b-[1.75rem] text-white transition-colors duration-500" style={{ backgroundColor: colour }}>
+        <div className="flex items-center gap-2.5 px-5 pt-3">
+          <div className="min-w-0 flex-1"><h1 className="truncate text-xl leading-tight font-bold tracking-tight">{!loaded ? rider?.name ?? '\u00a0' : !first ? `Hello, ${rider?.name.split(' ')[0] ?? ''}` : first.active ? 'Under way' : run.late[0] ? `Late since ${dayIn(first.at) === 'today' ? time(first.at) : dayIn(first.at)}` : `Next: ${dayIn(first.at) === 'today' ? '' : `${dayIn(first.at).split(',')[0]}, `}${time(first.at)}`}</h1><p className="truncate pt-0.5 text-[13px]">{first ? <><b className="font-semibold">{first.title}</b> · {first.place}</> : '\u00a0'}</p></div>
+          <Link to="/notifications" aria-label={unread ? `Notifications, ${unread} new` : 'Notifications'} className={round}><Bell className="size-5" aria-hidden />{unread > 0 && <span aria-hidden className="tnum absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-600 px-1 text-[11px] font-bold text-white ring-2 ring-white">{unread > 9 ? '9+' : unread}</span>}</Link>
+          <Link to="/account" aria-label="Your account" className={round}><UserRound className="size-5" aria-hidden /></Link>
         </div>
-        {rider && <Duty id={rider.id} onDuty={rider.onDuty} busyWith={active.length} />}
-      </div></header>
-      <div className="space-y-6 px-5 py-5">
-        {rider?.onDuty && <Location state={sharing} />}
+        <div className="px-5 pt-4">{rider ? <Duty id={rider.id} onDuty={onDuty} busyWith={run.active.length} /> : <div className="h-14 rounded-full bg-white/15" />}</div>
+        <div className="relative flex h-42 items-center px-5"><span className="absolute top-1/2 -right-8 size-60 -translate-y-1/2 bg-[radial-gradient(closest-side,rgb(255_255_255/0.28),transparent)]" aria-hidden /><Scooter className="absolute right-3 bottom-4 w-38" />
+          {loaded && <div className="relative max-w-[56%]"><p className="text-[22px] leading-[1.15] font-bold tracking-tight text-balance">{today ? `${plural(today, 'stop')} for today` : all.length ? 'Nothing more for today' : 'No stops right now'}</p><p className="mt-1.5 text-[13px] leading-snug opacity-90">{!all.length ? 'New ones show up here by themselves.' : !onDuty ? 'Go on duty to start.' : run.late.length ? `${run.late.length} late. Start there.` : 'Ride safely.'}</p>{first && onDuty && <Link to={first.to} className="mt-3 inline-block rounded-full bg-white px-4 py-2 text-[13px] font-semibold text-brand-950 active:bg-canvas">{first.active ? 'Continue' : 'Open the first stop'}</Link>}</div>}
+        </div>
+      </header>
+      <div className="space-y-7 px-5 pt-5 pb-6">
+        <div role="group" aria-label="Show only" className="grid grid-cols-3 gap-3">{KINDS.map(([k, name]) => { const n = count(k), on = kind === k; return <button key={k} type="button" aria-pressed={on} disabled={!n} onClick={() => setPicked(on ? null : k)} className="text-center text-[13px] font-medium disabled:text-ink-mute"><span className={clsx('relative mb-2 grid h-22 place-items-center rounded-2xl bg-gradient-to-b from-[#e9eff7] to-[#f8fafd]', on && 'ring-2 ring-brand-600')}><Art of={k} className={clsx('size-14', !n && 'opacity-45 grayscale')} />{n > 0 && <span className="tnum absolute top-1.5 right-1.5 grid h-6 min-w-6 place-items-center rounded-full bg-brand-600 px-1.5 text-xs font-bold text-white">{n}</span>}</span>{name}</button> })}</div>
+        {rider && rider.cashInHand > 0 && <Link to="/account" className="flex items-center gap-3 rounded-2xl bg-amber-100 p-4 text-amber-950 active:bg-amber-200"><WalletMinimal className="size-6 shrink-0" aria-hidden /><span className="min-w-0 flex-1"><span className="tnum block font-bold">{inr(rider.cashInHand)} cash with you</span><span className="block text-sm">Give the full amount to the store.</span></span></Link>}
+        {onDuty && <Location state={sharing} />}
         {error && loaded && <Notice tone="amber">{error.message} This list may be out of date.</Notice>}
-        {!loaded ? <Loading error={error} retry={reload} /> : !tasks.length ? <Empty icon={CircleCheckBig} title="No stops right now">New ones show up here by themselves.</Empty> : <>
-          {active.length > 0 && <section><h2 className="mb-3 text-lg font-bold">Under way</h2><Stops list={active.sort((a, b) => Number(!!a.waiting) - Number(!!b.waiting) || byTime(a, b))} /></section>}
-          {late.length > 0 && <section><h2 className="mb-3 text-lg font-bold text-red-700">Late</h2><Stops list={late} late /></section>}
-          {days.map((d) => { const list = coming.filter((t) => isoDay(t.at) === d); return <section key={d}><h2 className="mb-3 text-lg font-bold">{day(list[0]!.at)}</h2><Stops list={list} /></section> })}
+        {!loaded ? <Loading error={error} retry={reload} /> : <>
+          {active.length > 0 && <section><h2 className={title}>Under way</h2><Stops list={active} /></section>}
+          {late.length > 0 && <section><h2 className={clsx(title, 'text-red-700')}>Late</h2><Stops list={late} late /></section>}
+          {days.map((d) => { const list = coming.filter((t) => isoDay(t.at) === d); return <section key={d}><h2 className={title}>{day(list[0]!.at)}</h2><Stops list={list} /></section> })}
         </>}
       </div>
-    </>
+    </div>
   )
 }

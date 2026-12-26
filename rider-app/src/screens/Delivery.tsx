@@ -1,10 +1,9 @@
-import { Clock } from 'lucide-react'
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { Otp } from '@/components/Otp'
 import { ReasonSheet } from '@/components/ReasonSheet'
-import { Badge, Button, Card, Fact, Input, Loading, Notice, Page, Sheet, useFeedback } from '@/components/ui'
-import { PlaceCard, Where, addressLine } from '@/components/Where'
+import { Button, Card, Fact, Input, Loading, Notice, Page, Sheet, useFeedback } from '@/components/ui'
+import { PlaceCard, StopTop, Where, addressLine } from '@/components/Where'
 import { save, useApi } from '@/lib/api'
 import { dayTime, inr, tel, when } from '@/lib/format'
 import { useStart } from '@/lib/start'
@@ -17,8 +16,7 @@ export function DeliveryScreen() {
   if (!d) return <Page title="Delivery" back="/"><Loading error={error} retry={reload} /></Page>
   const t = deliveryTask(d), ready = d.status === 'Scheduled', out = d.status === 'Out for delivery', unpaid = d.due > 0 && d.customer.type === 'Retail', call = support && <Button look="plain" href={tel(support)} className="min-h-10 px-4 text-sm">Call the office</Button>, last = d.attempts.at(-1)
   return (
-    <Page title={d.orderCode} back="/" foot={ready ? <Button busy={busy} disabled={unpaid} onClick={() => start(path)}>{label('Start')}</Button> : out ? <><Button look="plain" onClick={() => setAsk('fail')}>Not possible</Button><Button onClick={() => setAsk('done')}>Hand over</Button></> : undefined}>
-      <div className="flex items-center justify-between gap-3"><Badge tone={t.tone}>{t.text}</Badge>{d.scheduledAt && !d.deliveredAt && <p className="flex items-center gap-1.5 text-sm font-semibold"><Clock className="size-4 text-ink-mute" aria-hidden />{when(d.scheduledAt)}</p>}</div>
+    <Page title={d.orderCode} back="/" hero={<StopTop t={t} at={d.deliveredAt ? dayTime(d.deliveredAt) : d.scheduledAt ? when(d.scheduledAt) : undefined} />} foot={ready ? <Button busy={busy} disabled={unpaid} onClick={() => start(path)}>{label('Start')}</Button> : out ? <><Button look="plain" onClick={() => setAsk('fail')}>Not possible</Button><Button onClick={() => setAsk('done')}>Hand over</Button></> : undefined}>
       {ready && unpaid && <Notice tone="amber" action={call}>{inr(d.due)} is still due. The order can leave only after the store has recorded the payment.</Notice>}
       {out && !d.otpIssued && <Notice tone="amber" action={call}>The customer has no OTP yet. Ask the office to send one.</Notice>}
       {last && !d.deliveredAt && <Notice tone="amber">Last try: {last.reason}. {dayTime(last.at)}.</Notice>}

@@ -18,7 +18,7 @@ export function Notifications() {
   return (
     <Page title="Notifications" back="/">
       <OnThisPhone />
-      {!data ? <Loading error={error} retry={reload} /> : !data.rows.length ? <Empty icon={Bell} title="Nothing yet">New stops and changes show up here.</Empty> : <ul className="divide-y overflow-hidden rounded-2xl bg-white ring-1 ring-line">{data.rows.map((n) => (
+      {!data ? <Loading error={error} retry={reload} /> : !data.rows.length ? <Empty icon={Bell} title="Nothing yet">New stops and changes show up here.</Empty> : <ul className="divide-y overflow-hidden rounded-2xl bg-white shadow-card">{data.rows.map((n) => (
         <li key={n.id}><button type="button" onClick={() => navigate(target(n.link))} className="flex w-full gap-3 px-4 py-3.5 text-left active:bg-canvas"><span className={clsx('mt-2 size-2 shrink-0 rounded-full', fresh.has(n.id) && 'bg-brand-600')} aria-hidden /><span className="min-w-0"><span className="block font-semibold">{n.title}{fresh.has(n.id) && <span className="sr-only"> (new)</span>}</span><span className="block break-words text-ink-soft">{n.body}</span><span className="mt-0.5 block text-sm text-ink-mute">{ago(n.at)}</span></span></button></li>
       ))}</ul>}
     </Page>

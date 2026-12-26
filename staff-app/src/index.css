@@ -15,7 +15,14 @@
   --color-brand-900: #12305a;
   --color-brand-950: #0c203e;
 
-  --color-canvas: #f3f6fa;
+  /* Clean and fresh, as in the customer app */
+  --color-mint-300: #8eeac4;
+  --color-mint-400: #45d9a0;
+  --color-mint-500: #2cc48a;
+
+  --shadow-card: 0 1px 2px rgb(12 32 62 / 0.05), 0 8px 20px -12px rgb(12 32 62 / 0.18);
+
+  --color-canvas: #f1f5fa;
   --color-line: #e0e6ee;
   --color-line-strong: #c6d0dc;
   --color-ink: #16202e;

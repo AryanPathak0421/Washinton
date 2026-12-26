@@ -1,6 +1,6 @@
 import { CalendarClock, ChevronDown, PackageOpen, Phone, Truck, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Badge, Button, Card, Choice, Empty, Fact, Input, Loading, Notice, Page, ReasonSheet, Row, Rows, Search, Select, Sheet, Tabs, Tick, useFeedback } from '@/components/ui'
 import { save, useApi } from '@/lib/api'
 import { useCan, useMe, usePlaces, useRiders, useSettled } from '@/lib/data'
@@ -28,13 +28,14 @@ export function Orders() {
   const { data, error, reload } = useApi<List<Order>>(`/orders?limit=${limit}&q=${encodeURIComponent(q)}${by}`, 60)
   return (
     <Page title="Orders">
-      <Search label="Order, customer or mobile" value={text} onValue={setText} />
+      <Search label="Order, customer or mobile" autoFocus={!!(useLocation().state as { find?: boolean } | null)?.find} value={text} onValue={setText} />
       {!q && <Tabs label="Show" options={[...FILTERS]} value={show} onValue={(v) => { setShow(v); setLimit(40) }} />}
       {!data ? <Loading error={error} retry={reload} /> : data.rows.length ? <><Rows>{data.rows.map((o) => <OrderRow key={o.id} o={o} />)}</Rows>{data.total > limit && limit < 200 && <Button look="plain" className="w-full" onClick={() => setLimit(200)}>Show more</Button>}</> : <Empty icon={PackageOpen} title="No orders here">{q ? 'Check the spelling, or search by mobile number.' : undefined}</Empty>}
     </Page>
   )
 }
 
+const OVER: Order['stage'][] = ['Delivered', 'Returned Unprocessed', 'Cancelled']
 const HOW: Record<Fulfilment, string> = { 'Home Delivery': 'Home delivery', 'Hub Collection': 'Customer collects', 'Spoke Collection': 'Customer collects' }
 export function OrderScreen() {
   const { id } = useParams(), { data: o, error, reload } = useApi<OrderFull>(`/orders/${id}`, 60), can = useCan(), { name } = usePlaces(), { attempt, say } = useFeedback(), [sheet, setSheet] = useState<'back' | 'cancel' | null>(null), [all, setAll] = useState(false)
@@ -42,8 +43,7 @@ export function OrderScreen() {
   if (!o) return <Page title="Order" back="/orders"><Loading error={error} retry={reload} /></Page>
   const events = o.timeline.toReversed(), started = ['In Production', 'Quality Control', 'Packing', 'Ready', 'Out for Delivery'].includes(o.stage), edit = can('Orders', 'edit') && !o.closedAt
   return (
-    <Page title={o.code} back="/orders" action={<StageBadge o={o} />}>
-      <NextStep o={o} />
+    <Page title={o.code} back="/orders" action={<StageBadge o={o} />} hero={OVER.includes(o.stage) ? undefined : <NextStep o={o} />}>
       <Card>
         <div className="mb-3 flex items-center justify-between gap-3"><div className="min-w-0"><p className="truncate text-lg font-bold">{can('Customers') ? <Link to={`/customers/${o.customerId}`} className="underline decoration-line-strong underline-offset-4">{o.customer.name}</Link> : o.customer.name}</p>{can('Customers') && <p className="tnum text-ink-soft">{o.customer.mobile}</p>}</div>{can('Customers') && <a href={tel(o.customer.mobile)} aria-label={`Call ${o.customer.name}`} className="grid size-12 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-600"><Phone className="size-5" aria-hidden /></a>}</div>
         <dl className="space-y-2">
@@ -86,7 +86,7 @@ function NextStep({ o }: { o: OrderFull }) {
   const { data: found } = useApi<List<Delivery>>(can('Delivery') && o.fulfilment === 'Home Delivery' && o.stage === 'Ready' ? `/deliveries?q=${encodeURIComponent(o.code)}` : null), delivery = found?.rows.find((d) => d.orderId === o.id)
   const atHub = !me?.locationId || me.locationId === o.hubId, here = !me?.locationId || me.locationId === o.locationId
   const say = (text: string, action?: { label: string; to?: string; onClick?: () => void; icon?: LucideIcon }) => (
-    <div className="rounded-2xl bg-brand-900 p-4 text-white"><p className="text-sm text-brand-200">Next step</p><p className="text-lg leading-snug font-bold">{text}</p>{action && <Button {...action} className="mt-3 w-full !bg-emerald-400 !text-brand-950">{action.label}</Button>}</div>
+    <div><p className="text-sm text-brand-200">Next step</p><p className="text-xl leading-snug font-bold">{text}</p>{action && <Button {...action} className="mt-3 w-full !bg-mint-400 !text-brand-950">{action.label}</Button>}</div>
   )
   switch (o.stage) {
     case 'Received at Spoke': return say(`Send it to ${name(o.hubId)}`, here && can('Transfers', 'create') ? { label: 'Plan the transfer', to: `/transfers/new?order=${o.id}`, icon: Truck } : undefined)

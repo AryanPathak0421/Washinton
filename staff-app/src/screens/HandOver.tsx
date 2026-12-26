@@ -30,7 +30,7 @@ export function HandOver() {
       <Card><p className="text-lg font-bold">{o.customer.name}</p><dl className="mt-2 space-y-2"><Fact label="Order">{o.code}</Fact><Fact label="Services">{o.services.join(', ')}</Fact><Fact label="To pay">{o.release.due ? inr(o.release.due) : 'Nothing'}</Fact></dl></Card>
       {!o.release.ok ? <Notice tone="red">{o.release.message}</Notice> : <>
         {o.release.due > 0 && <Notice>{o.release.message}</Notice>}
-        <div className="rounded-2xl bg-white p-4 ring-1 ring-line"><p className="text-ink-soft">Ask for the mobile number. It has to be</p><p className="tnum my-1 text-2xl font-bold tracking-wide">{o.customer.mobile}</p><div className="mt-3"><Tick label="The number is right" checked={verified} onValue={setVerified} /></div></div>
+        <div className="rounded-2xl bg-white p-4 shadow-card"><p className="text-ink-soft">Ask for the mobile number. It has to be</p><p className="tnum my-1 text-2xl font-bold tracking-wide">{o.customer.mobile}</p><div className="mt-3"><Tick label="The number is right" checked={verified} onValue={setVerified} /></div></div>
         <Input label="Garments you hand over" inputMode="numeric" value={count} onValue={(v) => setCount(v.replace(/\D/g, '').slice(0, 3))} help="Count them together with the customer." />
         <Input label="Who takes them" maxLength={120} autoCapitalize="words" value={collector} onValue={setWho} />
       </>}
